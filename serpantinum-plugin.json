@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "honey.live-translate",
+  "name": "@name",
+  "version": "1.0.0",
+  "description": "@description",
+  "authors": ["MrQuster"],
+  "license": "MIT",
+  "homepage": "https://github.com/MrQuster/serpantinum-live-translate",
+  "tags": ["translate", "overlay", "clipboard", "ipc"],
+  "api": 1,
+  "serpantinum": ">=2.8.0",
+  "icon": "󰗊",
+  "i18n": "i18n",
+  "permissions": ["network", "clipboard", "exec"],
+  "main": "Main.qml",
+  "contributes": {
+    "windows": [
+      { "id": "overlay", "file": "OverlayWindow.qml" }
+    ],
+    "menuItems": [
+      { "id": "translate", "name": "@name", "icon": "󰗊", "action": { "window": "overlay" } }
+    ],
+    "settings": "Settings.qml"
+  }
+}

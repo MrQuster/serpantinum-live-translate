@@ -1,0 +1,378 @@
+import QtQuick
+import qs.sdk
+
+PluginMain {
+    id: root
+
+    readonly property int maxInput: 400
+    readonly property int maxCache: 32
+    readonly property var cyrMap: ({
+        "А": "A", "Б": "B", "В": "V", "Г": "G", "Ґ": "G", "Д": "D", "Е": "E", "Ё": "Yo", "Є": "Ye",
+        "Ж": "Zh", "З": "Z", "И": "I", "І": "I", "Ї": "Yi", "Й": "Y", "К": "K", "Л": "L", "М": "M",
+        "Н": "N", "О": "O", "П": "P", "Р": "R", "С": "S", "Т": "T", "У": "U", "Ф": "F", "Х": "Kh",
+        "Ц": "Ts", "Ч": "Ch", "Ш": "Sh", "Щ": "Shch", "Ъ": "", "Ы": "Y", "Ь": "", "Э": "E", "Ю": "Yu", "Я": "Ya",
+        "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e", "ё": "yo", "є": "ye",
+        "ж": "zh", "з": "z", "и": "i", "і": "i", "ї": "yi", "й": "y", "к": "k", "л": "l", "м": "m",
+        "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh",
+        "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya"
+    })
+
+    property string sourceText: ""
+    property string translatedText: ""
+    property string detectedLang: ""
+    property string targetLang: "ru"
+    property string status: "idle" // idle | loading | ok | error
+    property string errorText: ""
+    property bool cacheHit: false
+    property bool editing: false
+    property bool hovered: false
+    property bool copiedFlash: false
+    property int _seq: 0
+    property var _cache: ({})
+    property var _cacheOrder: []
+
+    readonly property bool isOpen: plugin !== null && plugin.windows.isOpen("overlay")
+    readonly property string badgeText: {
+        const tl = (targetLang || settingStr("targetLang", "ru")).toUpperCase();
+        if (status === "error") return "ERR";
+        if (status === "idle" && !sourceText) return "TR · " + tl;
+        const sl = (detectedLang || settingStr("sourceLang", "auto")).toUpperCase();
+        return sl + " → " + tl;
+    }
+
+    function settingStr(key, fallback) {
+        if (!plugin) return fallback;
+        const v = plugin.setting(key, fallback);
+        const s = v === undefined || v === null ? "" : String(v).trim();
+        return s !== "" ? s : fallback;
+    }
+
+    function settingBool(key, fallback) {
+        return plugin ? plugin.setting(key, fallback) === true : fallback;
+    }
+
+    function displayText(raw) {
+        const text = String(raw || "");
+        if (!settingBool("translit", false)) return text;
+        let out = "";
+        for (let i = 0; i < text.length; i++) {
+            const ch = text.charAt(i);
+            out += Object.prototype.hasOwnProperty.call(cyrMap, ch) ? cyrMap[ch] : ch;
+        }
+        return out;
+    }
+
+    function normalize(raw) {
+        return String(raw || "").replace(/\s+/g, " ").trim().slice(0, maxInput);
+    }
+
+    function isSkippable(text) {
+        return !text || ((text.indexOf("http://") === 0 || text.indexOf("https://") === 0 || text.indexOf("file://") === 0 || text.indexOf("/") === 0) && text.indexOf(" ") < 0);
+    }
+
+    function cacheGet(key) {
+        return Object.prototype.hasOwnProperty.call(_cache, key) ? _cache[key] : null;
+    }
+
+    function cachePut(key, value) {
+        const next = Object.assign({}, _cache);
+        next[key] = value;
+        const order = _cacheOrder.filter(k => k !== key);
+        order.push(key);
+        while (order.length > maxCache) {
+            delete next[order.shift()];
+        }
+        _cache = next;
+        _cacheOrder = order;
+    }
+
+    function scheduleHide() {
+        hideTimer.stop();
+        if (hovered || editing) return;
+        const sec = Number(plugin ? plugin.setting("displaySec", 10) : 10);
+        if (!isFinite(sec) || sec <= 0) return;
+        hideTimer.interval = Math.max(2000, Math.round(sec * 1000));
+        hideTimer.restart();
+    }
+
+    function openOverlay(focusInput) {
+        if (!plugin) return;
+        editing = focusInput === true;
+        if (editing) hideTimer.stop();
+        plugin.windows.open("overlay");
+        if (!editing && status !== "loading") scheduleHide();
+    }
+
+    function closeOverlay() {
+        hideTimer.stop();
+        editing = false;
+        hovered = false;
+        if (plugin) plugin.windows.close("overlay");
+    }
+
+    function setHovered(flag) {
+        hovered = flag === true;
+        if (hovered) hideTimer.stop();
+        else if (isOpen && !editing && status !== "loading") scheduleHide();
+    }
+
+    function setEditing(flag) {
+        editing = flag === true;
+        if (editing) hideTimer.stop();
+        else if (isOpen && status !== "loading") scheduleHide();
+    }
+
+    function copyTranslation() {
+        if (!plugin || status !== "ok" || !translatedText) return false;
+        const text = displayText(translatedText);
+        if (plugin.clipboard) {
+            plugin.clipboard.copy(text);
+        } else if (plugin.permissions.has("exec")) {
+            plugin.exec(["wl-copy", "--", text]);
+        } else {
+            return false;
+        }
+        copiedFlash = true;
+        copiedTimer.restart();
+        return true;
+    }
+
+    function swapLanguages() {
+        if (!plugin) return;
+        const currentTarget = settingStr("targetLang", "ru").toLowerCase();
+        const currentSource = (detectedLang && detectedLang !== "auto")
+            ? detectedLang.toLowerCase()
+            : settingStr("sourceLang", "auto").toLowerCase();
+        if (currentSource === "auto" || currentSource === currentTarget) return;
+        plugin.setSetting("sourceLang", currentTarget);
+        plugin.setSetting("targetLang", currentSource);
+        if (sourceText) {
+            const nextText = (status === "ok" && translatedText) ? translatedText : sourceText;
+            translateText(nextText, currentTarget, currentSource);
+        }
+    }
+
+    function _googleUrl(text, sl, tl) {
+        // shortcut: Google's undocumented gtx endpoint; MyMemory acts as automatic fallback
+        return "https://translate.googleapis.com/translate_a/single?client=gtx"
+            + "&sl=" + encodeURIComponent(sl)
+            + "&tl=" + encodeURIComponent(tl)
+            + "&dt=t&q=" + encodeURIComponent(text);
+    }
+
+    function _myMemoryUrl(text, sl, tl) {
+        const src = sl === "auto" ? "en" : sl;
+        return "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text)
+            + "&langpair=" + encodeURIComponent(src + "|" + tl);
+    }
+
+    function _fetchProvider(provider, text, sl, tl, cb) {
+        const url = provider === "mymemory" ? _myMemoryUrl(text, sl, tl) : _googleUrl(text, sl, tl);
+        const ok = plugin.fetch(url, { "timeout": 10000, "headers": { "Accept": "application/json" } }, (httpStatus, body, data) => {
+            if (httpStatus < 200 || httpStatus >= 300 || !data) {
+                cb(null, provider + " HTTP " + httpStatus);
+                return;
+            }
+            if (provider === "mymemory") {
+                const out = data.responseData && typeof data.responseData.translatedText === "string"
+                    ? data.responseData.translatedText.trim()
+                    : "";
+                if (!out) {
+                    cb(null, "mymemory empty");
+                    return;
+                }
+                cb({ "text": out, "detectedLang": sl === "auto" ? "en" : sl }, null);
+                return;
+            }
+            const parts = Array.isArray(data[0]) ? data[0] : [];
+            let joined = "";
+            for (let i = 0; i < parts.length; i++) {
+                if (Array.isArray(parts[i]) && typeof parts[i][0] === "string") joined += parts[i][0];
+            }
+            joined = joined.trim();
+            if (!joined) {
+                cb(null, "google empty");
+                return;
+            }
+            const detected = typeof data[2] === "string" && data[2] ? data[2] : sl;
+            cb({ "text": joined, "detectedLang": detected }, null);
+        });
+        if (!ok) cb(null, plugin.t("perm_missing", "Network permission missing"));
+    }
+
+    function translateText(raw, sourceOverride, targetOverride) {
+        if (!plugin) return;
+        const text = normalize(raw);
+        if (!text) {
+            sourceText = "";
+            translatedText = "";
+            errorText = "";
+            status = "idle";
+            openOverlay(true);
+            return;
+        }
+        const sl = String(sourceOverride || settingStr("sourceLang", "auto")).toLowerCase();
+        const tl = String(targetOverride || settingStr("targetLang", "ru")).toLowerCase();
+        const preferred = settingStr("provider", "google").toLowerCase();
+        const fallback = preferred === "mymemory" ? "google" : "mymemory";
+        const key = preferred + "|" + sl + "|" + tl + "|" + text;
+
+        sourceText = text;
+        targetLang = tl;
+        errorText = "";
+        editing = false;
+        openOverlay(false);
+
+        if (!plugin.permissions.has("network")) {
+            status = "error";
+            errorText = plugin.t("perm_missing", "Enable Network permission for Live Translate");
+            scheduleHide();
+            return;
+        }
+
+        const cached = cacheGet(key);
+        if (cached) {
+            detectedLang = cached.detectedLang;
+            translatedText = cached.text;
+            cacheHit = true;
+            status = "ok";
+            scheduleHide();
+            return;
+        }
+
+        const mySeq = ++_seq;
+        detectedLang = sl;
+        translatedText = "";
+        cacheHit = false;
+        status = "loading";
+        hideTimer.stop();
+
+        _fetchProvider(preferred, text, sl, tl, (res, err1) => {
+            if (mySeq !== _seq) return;
+            if (res) {
+                cachePut(key, res);
+                detectedLang = res.detectedLang;
+                translatedText = res.text;
+                status = "ok";
+                scheduleHide();
+                return;
+            }
+            plugin.log.warn("primary provider failed: " + err1);
+            _fetchProvider(fallback, text, sl, tl, (res2, err2) => {
+                if (mySeq !== _seq) return;
+                if (res2) {
+                    cachePut(key, res2);
+                    detectedLang = res2.detectedLang;
+                    translatedText = res2.text;
+                    status = "ok";
+                    scheduleHide();
+                    return;
+                }
+                plugin.log.error("all providers failed: " + err2);
+                status = "error";
+                errorText = err2 || plugin.t("error_providers", "Translation failed");
+                scheduleHide();
+            });
+        });
+    }
+
+    function _readClipboard(primary, cb) {
+        if (!plugin || !plugin.permissions.has("exec")) {
+            cb("");
+            return;
+        }
+        const cmd = primary
+            ? ["wl-paste", "--primary", "--no-newline", "--type", "text"]
+            : ["wl-paste", "--no-newline", "--type", "text"];
+        plugin.exec(cmd, (code, out) => {
+            const text = code === 0 ? normalize(out) : "";
+            cb(isSkippable(text) ? "" : text);
+        });
+    }
+
+    function translateFromClipboard(onlyClipboard) {
+        const tryPrimary = !onlyClipboard && settingBool("usePrimary", true);
+        if (!tryPrimary) {
+            _readClipboard(false, text => {
+                if (text) translateText(text);
+                else openOverlay(true);
+            });
+            return;
+        }
+        _readClipboard(true, primaryText => {
+            if (primaryText) {
+                translateText(primaryText);
+                return;
+            }
+            _readClipboard(false, clipText => {
+                if (clipText) translateText(clipText);
+                else openOverlay(true);
+            });
+        });
+    }
+
+    Timer {
+        id: hideTimer
+        repeat: false
+        onTriggered: root.closeOverlay()
+    }
+
+    Timer {
+        id: copiedTimer
+        interval: 1500
+        repeat: false
+        onTriggered: root.copiedFlash = false
+    }
+
+    Ipc {
+        plugin: root.plugin
+
+        function translate(text) {
+            const clean = root.normalize(text);
+            if (clean) root.translateText(clean);
+            else root.translateFromClipboard(false);
+            return "ok";
+        }
+
+        function clipboard() {
+            root.translateFromClipboard(true);
+            return "ok";
+        }
+
+        function toggle() {
+            if (root.isOpen) {
+                root.closeOverlay();
+                return "closed";
+            }
+            root.translateFromClipboard(false);
+            return "opened";
+        }
+
+        function open() {
+            root.openOverlay(true);
+            return "ok";
+        }
+
+        function close() {
+            root.closeOverlay();
+            return "ok";
+        }
+
+        function swap() {
+            root.swapLanguages();
+            return "ok";
+        }
+
+        function status() {
+            return JSON.stringify({
+                "open": root.isOpen,
+                "status": root.status,
+                "sourceLang": root.detectedLang,
+                "targetLang": root.targetLang,
+                "source": root.sourceText,
+                "translated": root.translatedText,
+                "cacheHit": root.cacheHit
+            });
+        }
+    }
+}
