@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.sdk
+import "Languages.js" as Languages
 
 SettingsPage {
     id: root
@@ -13,13 +14,8 @@ SettingsPage {
 
     readonly property string ipcCmd: "serpantinum plugin ipc mrquster.live-translate toggle"
     readonly property string currentHotkey: plugin ? String(plugin.setting("hotkey", "")) : ""
-    readonly property var targetLangCodes: ["en", "ru", "uk", "es", "de", "fr", "pt", "pl", "it", "ja", "ko", "zh-CN", "tr", "ar"]
-    readonly property var targetLangLabels: [
-        "English (en)", "Русский (ru)", "Українська (uk)", "Español (es)",
-        "Deutsch (de)", "Français (fr)", "Português (pt)", "Polski (pl)",
-        "Italiano (it)", "日本語 (ja)", "한국어 (ko)", "中文 (zh-CN)",
-        "Türkçe (tr)", "العربية (ar)"
-    ]
+    readonly property var targetLangCodes: Languages.codes
+    readonly property var targetLangLabels: Languages.labels
     readonly property var sourceLangCodes: ["auto"].concat(targetLangCodes)
     readonly property var sourceLangLabels: [plugin ? plugin.t("opt_auto", "Auto-detect") : "Auto-detect"].concat(targetLangLabels)
     readonly property string defaultTarget: plugin && plugin.main ? plugin.main.defaultTargetLang() : "en"

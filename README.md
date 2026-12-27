@@ -1,19 +1,25 @@
 # Live Translate Overlay
 
-Translate highlighted text, the clipboard, or a typed phrase in a native [Serpantinum](https://github.com/ilyamiro/serpantinum) overlay without alt-tabbing.
+Translate a selection, clipboard contents, or typed text in a native [Serpantinum](https://github.com/ilyamiro/serpantinum) overlay.
 
 - Reads the Wayland primary selection first (configurable), falling back to the clipboard or an inline input box
-- Translates via Google Translate with automatic MyMemory fallback (`Autodetect` + `responseStatus` checks) and a 32-entry LRU cache
-- Uses Serpantinum's native glass overlay (`layer: "overlay"`) and theme colors — never steals keyboard focus unless typing (exclusive focus on Sway/Hyprland while editing)
-- Renders text as plain text (`Text.PlainText`), scrolls long translations, and shows a notice when input is shortened
-- Pause auto-hide on hover, copy translation, swap languages for the current phrase (keeping saved `auto` detection intact), or edit inline
+- Uses Google Translate or MyMemory with automatic fallback and an in-memory cache of 32 completed translations
+- Shows a scrollable plain-text result and progress as each paragraph arrives
+- Keeps keyboard focus in your app until you edit text or choose languages
 - Rebind the hotkey directly inside plugin settings (Hyprland `hyprland.lua` / `config/keybinds.lua` and `hyprland.conf`) with backup, symlink support, conflict detection, and no lock-screen trigger
 - Optional Cyrillic-to-Latin transliteration
 - English and Russian translations included
 
-Input is limited to 2,000 characters. The plugin caps Google's URL-encoded query at 6,000 characters. [MyMemory](https://mymemory.translated.net/doc/spec.php) accepts up to 500 UTF-8 bytes, including when used as a fallback. If the input exceeds a limit, the overlay shows the part that was translated and a notice.
-
 ![Live Translate Overlay](preview.png)
+
+## Using the overlay
+
+- Click the language pair (for example, **EN → RU**) to choose both languages. **Apply** translates the original text again. When editing, it keeps the draft until you press **Enter**. New selections and clipboard translations use the defaults from Settings.
+- Click the pencil to edit or paste text. **Shift+Enter** inserts a line break and **Enter** translates. The swap button translates the result back into the original language.
+- If both services fail, **Retry** resumes at the first unfinished part. The overlay stays open until you retry, close it, or start another translation. Closing the overlay stops further requests.
+- Hover to pause auto-hide. Once translation is complete, the copy button copies all paragraphs.
+
+Long texts are sent one part at a time. The plugin preserves line breaks and blank lines, splitting long paragraphs at sentence or word boundaries where possible. Each Google request is limited to 2,000 characters and a URL-encoded query of 6,000 characters. Each [MyMemory](https://mymemory.translated.net/doc/spec.php) request is limited to 500 UTF-8 bytes. Switching services applies the new limit to the remaining text.
 
 ## Install
 
@@ -71,7 +77,7 @@ Before each change, the helper saves a backup next to the resolved config file w
 
 ## Permissions
 
-- **Network (`network`)**: Sends the text to be translated to `translate.googleapis.com` (and `api.mymemory.translated.net` as fallback) only when triggered.
+- **Network (`network`)** sends text to the selected service (`translate.googleapis.com` or `api.mymemory.translated.net`). If a request fails, the other service may receive that part and the remaining text.
 - **Clipboard (`clipboard`)**: Required both to read the selection/clipboard (via `wl-paste`) and to copy the translated text or IPC command.
 - **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) only when both `clipboard` and `exec` permissions are enabled, and runs `rebind.py` only when you explicitly change or clear the hotkey in Settings.
 

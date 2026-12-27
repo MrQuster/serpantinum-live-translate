@@ -1,14 +1,12 @@
 import QtQuick
 import qs.sdk
+import "Translation.js" as Translation
+import "Languages.js" as Languages
 
 PluginMain {
     id: root
 
-    readonly property int maxInput: 2000
-    readonly property int googleQueryLimit: 6000 // encoded q, leaving room for the rest of the URL
-    readonly property int myMemoryByteLimit: 500 // UTF-8 bytes before URL encoding
     readonly property int maxCache: 32
-    readonly property var supportedLangs: ["en", "ru", "uk", "es", "de", "fr", "pt", "pl", "it", "ja", "ko", "zh-CN", "tr", "ar"]
     readonly property var cyrMap: ({
         "А": "A", "Б": "B", "В": "V", "Г": "G", "Ґ": "G", "Д": "D", "Е": "E", "Ё": "Yo", "Є": "Ye",
         "Ж": "Zh", "З": "Z", "И": "I", "І": "I", "Ї": "Yi", "Й": "Y", "К": "K", "Л": "L", "М": "M",
@@ -28,7 +26,12 @@ PluginMain {
     property string status: "idle" // idle | loading | ok | error
     property string errorText: ""
     property bool cacheHit: false
-    property bool truncated: false
+    readonly property bool truncated: false // Kept for IPC clients of version 1.0.
+    property int completedLength: 0
+    property var _job: null
+    readonly property bool canRetry: status === "error" && _job !== null
+    property bool choosingLanguages: false
+    property bool clipboardEmpty: false
     property bool editing: false
     property bool hovered: false
     property bool copiedFlash: false
@@ -38,11 +41,12 @@ PluginMain {
 
     readonly property bool isOpen: plugin !== null && plugin.windows.isOpen("overlay")
     readonly property string badgeText: {
-        const tl = (targetLang || defaultTargetLang()).toUpperCase();
-        if (status === "error") return "ERR";
-        if (status === "idle" && !sourceText) return "TR · " + tl;
-        const sl = (detectedLang || activeSourceLang || settingStr("sourceLang", "auto")).toUpperCase();
-        return sl + " → " + tl;
+        const sl = detectedLang && detectedLang !== "auto" ? detectedLang : activeSourceLang;
+        return sl.toUpperCase() + " → " + targetLang.toUpperCase();
+    }
+
+    onIsOpenChanged: {
+        if (!isOpen && status === "loading") resetTranslation();
     }
 
     function defaultTargetLang() {
@@ -50,7 +54,7 @@ PluginMain {
         const prefix = raw.slice(0, 2).toLowerCase();
         if (prefix === "zh") return "zh-CN";
         if (prefix === "ua") return "uk";
-        return supportedLangs.indexOf(prefix) >= 0 ? prefix : "en";
+        return Languages.indexOf(prefix) >= 0 ? prefix : "en";
     }
 
     function settingStr(key, fallback) {
@@ -75,36 +79,14 @@ PluginMain {
         return out;
     }
 
-    function normalizeFull(raw) {
-        return String(raw || "").replace(/\s+/g, " ").trim();
-    }
-
-    function limitInput(text, provider) {
-        const myMemory = provider === "mymemory";
-        let budget = myMemory ? myMemoryByteLimit : googleQueryLimit;
-        let result = "";
-        let count = 0;
-        // Iterate by code point so neither limit can split a surrogate pair.
-        for (const ch of text) {
-            if (count >= maxInput) break;
-            const cp = ch.codePointAt(0);
-            const safe = cp >= 0xd800 && cp <= 0xdfff ? "\uFFFD" : ch;
-            const encoded = encodeURIComponent(safe);
-            // Each %HH escape represents one byte of the original UTF-8 text.
-            budget -= myMemory && encoded[0] === "%" ? encoded.length / 3 : encoded.length;
-            if (budget < 0) break;
-            result += safe;
-            count++;
-        }
-        return result.trim();
-    }
-
     function isSkippable(text) {
-        return !text || ((text.indexOf("http://") === 0 || text.indexOf("https://") === 0 || text.indexOf("file://") === 0 || text.indexOf("/") === 0) && text.indexOf(" ") < 0);
+        return !text || ((text.indexOf("http://") === 0 || text.indexOf("https://") === 0 || text.indexOf("file://") === 0 || text.indexOf("/") === 0) && !/\s/.test(text));
     }
 
     function cacheGet(key) {
-        return Object.prototype.hasOwnProperty.call(_cache, key) ? _cache[key] : null;
+        if (!Object.prototype.hasOwnProperty.call(_cache, key)) return null;
+        _cacheOrder = _cacheOrder.filter(k => k !== key).concat([key]);
+        return _cache[key];
     }
 
     function cachePut(key, value) {
@@ -121,7 +103,7 @@ PluginMain {
 
     function scheduleHide() {
         hideTimer.stop();
-        if (hovered || editing) return;
+        if (hovered || editing || choosingLanguages || status === "loading" || canRetry) return;
         const sec = Number(plugin ? plugin.setting("displaySec", 10) : 10);
         if (!isFinite(sec) || sec <= 0) return;
         hideTimer.interval = Math.max(2000, Math.round(sec * 1000));
@@ -137,7 +119,8 @@ PluginMain {
     }
 
     function closeOverlay() {
-        if (status === "loading") resetTranslation();
+        choosingLanguages = false;
+        if (_job) resetTranslation();
         else ++_seq; // Discard pending clipboard reads even when the window is hidden.
         hideTimer.stop();
         editing = false;
@@ -157,10 +140,45 @@ PluginMain {
         else if (isOpen && status !== "loading") scheduleHide();
     }
 
+    function setChoosingLanguages(flag) {
+        choosingLanguages = flag;
+        if (flag) hideTimer.stop();
+        else if (isOpen) scheduleHide();
+    }
+
+    function setLanguages(source, target) {
+        const sl = source.toLowerCase();
+        const tl = target.toLowerCase();
+        if ((sl !== "auto" && Languages.indexOf(sl) < 0) || Languages.indexOf(tl) < 0) return;
+        if (sl === activeSourceLang.toLowerCase() && tl === targetLang.toLowerCase()) return;
+        if (sourceText && !editing) {
+            translateText(sourceText, sl, tl);
+            return;
+        }
+        // The editor owns its draft. Changing the pair must not submit or replace it.
+        if (editing && sourceText) resetTranslation(true);
+        activeSourceLang = sl;
+        targetLang = tl;
+    }
+
+    function submitText(raw) {
+        translateText(raw, activeSourceLang, targetLang);
+    }
+
     function copyTranslation() {
         if (!plugin || status !== "ok" || !translatedText) return false;
         if (!plugin.permissions.has("clipboard") || !plugin.clipboard) return false;
-        plugin.clipboard.copy(displayText(translatedText));
+        const text = displayText(translatedText);
+        // The SDK passes one argument to wl-copy. A UTF-16 unit can take up
+        // to three UTF-8 bytes, and Linux can cap a single argument at 128 KiB.
+        if (text.length * 3 >= 128 * 1024) {
+            largeCopy.text = text;
+            largeCopy.selectAll();
+            largeCopy.copy();
+            largeCopy.clear();
+        } else {
+            plugin.clipboard.copy(text);
+        }
         copiedFlash = true;
         copiedTimer.restart();
         return true;
@@ -240,92 +258,108 @@ PluginMain {
         if (!ok) cb(null, plugin.t("perm_missing", "Enable Network permission for Live Translate"));
     }
 
-    function resetTranslation() {
+    function resetTranslation(keepEditor) {
         ++_seq;
+        _job = null;
+        completedLength = 0;
         copiedTimer.stop();
         copiedFlash = false;
         cacheHit = false;
+        clipboardEmpty = false;
         sourceText = "";
         translatedText = "";
         detectedLang = "";
         activeSourceLang = settingStr("sourceLang", "auto");
         targetLang = settingStr("targetLang", defaultTargetLang());
-        truncated = false;
         errorText = "";
         status = "idle";
-        editing = false;
+        choosingLanguages = false;
+        if (!keepEditor) editing = false;
     }
 
     function translateText(raw, sourceOverride, targetOverride) {
         if (!plugin) return;
         resetTranslation();
-        const mySeq = _seq;
-        const full = normalizeFull(raw);
-        if (!full) {
+        sourceText = Translation.normalize(raw);
+        if (!sourceText) {
             openOverlay(true);
             return;
         }
-        const sl = String(sourceOverride || activeSourceLang).toLowerCase();
-        const tl = String(targetOverride || targetLang).toLowerCase();
-        const preferred = settingStr("provider", "google").toLowerCase();
-        const fallback = preferred === "mymemory" ? "google" : "mymemory";
-        const text = limitInput(full, preferred);
-        const key = preferred + "|" + sl + "|" + tl + "|" + text;
 
-        sourceText = text;
-        truncated = text.length < full.length;
-        activeSourceLang = sl;
-        targetLang = tl;
+        activeSourceLang = String(sourceOverride || activeSourceLang).toLowerCase();
+        targetLang = String(targetOverride || targetLang).toLowerCase();
+        const preferred = settingStr("provider", "google").toLowerCase();
+        const key = JSON.stringify([preferred, activeSourceLang, targetLang, sourceText]);
         status = "loading";
         hideTimer.stop();
         openOverlay(false);
 
-        if (!plugin.permissions.has("network")) {
-            status = "error";
-            errorText = plugin.t("perm_missing", "Enable Network permission for Live Translate");
-            scheduleHide();
-            return;
-        }
-
-        // A fallback may have translated a shorter prefix. Keep that prefix on cache hits too.
-        function showResult(res, hit) {
-            sourceText = res.source;
-            truncated = sourceText.length < full.length;
-            detectedLang = res.detectedLang;
-            translatedText = res.text;
-            cacheHit = hit;
-            status = "ok";
-            scheduleHide();
-        }
-
+        if (!checkNetwork()) return;
         const cached = cacheGet(key);
         if (cached) {
-            showResult(cached, true);
+            detectedLang = cached.detectedLang;
+            translatedText = cached.text;
+            completedLength = sourceText.length;
+            cacheHit = true;
+            status = "ok";
+            scheduleHide();
             return;
         }
 
-        detectedLang = sl;
-        function request(provider, input) {
-            _fetchProvider(provider, input, sl, tl, (res, err) => {
-                if (mySeq !== _seq) return;
-                if (res) {
-                    res.source = input;
-                    cachePut(key, res);
-                    showResult(res, false);
-                    return;
-                }
-                if (provider === preferred) {
-                    plugin.log.warn("primary provider failed: " + err);
-                    request(fallback, limitInput(text, fallback));
+        _job = { key: key, preferred: preferred };
+        requestChunk(preferred, false);
+    }
+
+    function checkNetwork() {
+        if (plugin.permissions.has("network")) return true;
+        _job = null;
+        status = "error";
+        errorText = plugin.t("perm_missing", "Enable Network permission for Live Translate");
+        scheduleHide();
+        return false;
+    }
+
+    function requestChunk(provider, isFallback) {
+        if (!checkNetwork()) return;
+        const seq = _seq;
+        const chunk = Translation.nextChunk(sourceText, completedLength, provider);
+        _fetchProvider(provider, chunk.input, activeSourceLang, targetLang, (res, err) => {
+            if (seq !== _seq || !_job || !checkNetwork()) return;
+            if (!res) {
+                if (!isFallback) {
+                    plugin.log.warn(provider + " failed: " + err);
+                    requestChunk(provider === "google" ? "mymemory" : "google", true);
                     return;
                 }
                 plugin.log.error("all providers failed: " + err);
                 status = "error";
                 errorText = plugin.t("error_providers", "Translation failed");
                 scheduleHide();
-            });
-        }
-        request(preferred, text);
+                return;
+            }
+
+            if (!detectedLang || detectedLang === "auto") detectedLang = res.detectedLang;
+            translatedText += chunk.separator + res.text;
+            completedLength = chunk.end;
+            if (completedLength < sourceText.length) {
+                // Stay with the working service for the rest of this translation.
+                requestChunk(provider, false);
+                return;
+            }
+            cachePut(_job.key, { text: translatedText, detectedLang: detectedLang });
+            _job = null;
+            status = "ok";
+            scheduleHide();
+        });
+    }
+
+    function retryTranslation() {
+        if (!plugin || !canRetry) return;
+        ++_seq;
+        hideTimer.stop();
+        status = "loading";
+        errorText = "";
+        requestChunk(_job.preferred, false);
     }
 
     function _readClipboard(primary, cb) {
@@ -342,7 +376,7 @@ PluginMain {
                 cb("", "no_wl_paste");
                 return;
             }
-            const full = code === 0 ? normalizeFull(out) : "";
+            const full = code === 0 ? String(out || "").trim() : "";
             cb(isSkippable(full) ? "" : full, "");
         });
         if (started === false) cb("", "no_exec");
@@ -368,12 +402,23 @@ PluginMain {
                     openOverlay(true);
                 } else if (primary && !text) {
                     read(false);
+                } else if (!text) {
+                    resetTranslation();
+                    clipboardEmpty = true;
+                    openOverlay(true);
                 } else {
                     translateText(text);
                 }
             });
         }
         read(!onlyClipboard && settingBool("usePrimary", true));
+    }
+
+    TextEdit {
+        id: largeCopy
+        visible: false
+        readOnly: true
+        textFormat: TextEdit.PlainText
     }
 
     Timer {
@@ -393,8 +438,7 @@ PluginMain {
         plugin: root.plugin
 
         function translate(text) {
-            const full = root.normalizeFull(text);
-            if (full) root.translateText(full);
+            if (String(text || "").trim()) root.translateText(text);
             else root.translateFromClipboard(false);
             return "ok";
         }
@@ -437,6 +481,8 @@ PluginMain {
                 "source": root.sourceText,
                 "translated": root.translatedText,
                 "cacheHit": root.cacheHit,
+                "canRetry": root.canRetry,
+                "completedLength": root.completedLength,
                 "truncated": root.truncated
             });
         }
