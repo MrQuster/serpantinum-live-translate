@@ -47,8 +47,8 @@ PluginWindow {
         PluginCard {
             id: card
             width: root.cardWidth
-            implicitHeight: layout.implicitHeight + Math.round(plugin ? plugin.s(24) : 24)
-            baseColor: Qt.alpha(plugin.theme.base, 0.95)
+            implicitHeight: layout.implicitHeight + Math.round(root.plugin ? root.plugin.s(24) : 24)
+            baseColor: Qt.alpha(root.plugin.theme.base, 0.95)
             border.width: 1
             border.color: Qt.alpha(root.accentColor, 0.45)
 
@@ -62,22 +62,22 @@ PluginWindow {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    margins: Math.round(plugin.s(12))
+                    margins: Math.round(root.plugin.s(12))
                 }
-                spacing: Math.round(plugin.s(8))
+                spacing: Math.round(root.plugin.s(8))
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: Math.round(plugin.s(10))
+                    spacing: Math.round(root.plugin.s(10))
 
                     ColumnLayout {
                         Layout.alignment: Qt.AlignTop
-                        spacing: Math.round(plugin.s(4))
+                        spacing: Math.round(root.plugin.s(4))
 
                         Rectangle {
-                            implicitWidth: badgeLabel.implicitWidth + Math.round(plugin.s(16))
-                            implicitHeight: Math.round(plugin.s(26))
-                            radius: Math.round(plugin.s(13))
+                            implicitWidth: badgeLabel.implicitWidth + Math.round(root.plugin.s(16))
+                            implicitHeight: Math.round(root.plugin.s(26))
+                            radius: Math.round(root.plugin.s(13))
                             color: Qt.alpha(root.accentColor, 0.16)
                             border.width: 1
                             border.color: Qt.alpha(root.accentColor, 0.45)
@@ -87,9 +87,9 @@ PluginWindow {
                                 anchors.centerIn: parent
                                 textFormat: Text.PlainText
                                 text: root.m ? (root.m.copiedFlash ? root.plugin.t("copied", "Copied") : root.m.badgeText) : "TR"
-                                font.pixelSize: Math.round(plugin.s(11))
+                                font.pixelSize: Math.round(root.plugin.s(11))
                                 font.bold: true
-                                color: root.m && root.m.copiedFlash ? plugin.theme.green : root.accentColor
+                                color: root.m && root.m.copiedFlash ? root.plugin.theme.green : root.accentColor
                             }
                         }
                     }
@@ -97,15 +97,15 @@ PluginWindow {
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        spacing: Math.round(plugin.s(2))
+                        spacing: Math.round(root.plugin.s(2))
 
                         PluginText {
                             Layout.fillWidth: true
                             visible: root.m && root.m.sourceText !== ""
                             textFormat: Text.PlainText
                             text: root.m ? root.m.displayText(root.m.sourceText) : ""
-                            font.pixelSize: Math.round(plugin.s(11))
-                            color: Qt.alpha(plugin.theme.subtext0, 0.85)
+                            font.pixelSize: Math.round(root.plugin.s(11))
+                            color: Qt.alpha(root.plugin.theme.subtext0, 0.85)
                             elide: Text.ElideRight
                             maximumLineCount: 1
                         }
@@ -135,9 +135,9 @@ PluginWindow {
                                     if (root.m.status === "ok") return root.m.displayText(root.m.translatedText);
                                     return root.plugin.t("empty_clipboard", "Clipboard is empty — type a phrase below");
                                 }
-                                font.pixelSize: Math.round(plugin.s(14))
+                                font.pixelSize: Math.round(root.plugin.s(14))
                                 font.weight: Font.Medium
-                                color: root.m && root.m.status === "error" ? plugin.theme.red : plugin.theme.text
+                                color: root.m && root.m.status === "error" ? root.plugin.theme.red : root.plugin.theme.text
                                 wrapMode: Text.Wrap
                             }
                         }
@@ -146,58 +146,83 @@ PluginWindow {
                             Layout.fillWidth: true
                             visible: root.m && root.m.truncated
                             textFormat: Text.PlainText
-                            text: root.plugin && root.m
-                                ? root.plugin.t("truncated_note", "Input shortened to {max} characters").replace("{max}", String(root.m.maxInput))
-                                : ""
-                            font.pixelSize: Math.round(plugin.s(10))
-                            color: plugin.theme.yellow
+                            text: root.plugin.t("truncated_note", "Input shortened to fit the translation limit")
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Math.round(root.plugin.s(10))
+                            color: root.plugin.theme.yellow
                         }
                     }
 
-                    RowLayout {
+                    Column {
                         Layout.alignment: Qt.AlignTop
-                        spacing: Math.round(plugin.s(2))
+                        spacing: Math.round(root.plugin.s(2))
 
-                        PluginIconButton {
-                            visible: root.m && root.m.status === "ok" && root.m.translatedText !== ""
-                            icon: root.m && root.m.copiedFlash ? "󰄬" : "󰆏"
-                            textColor: root.m && root.m.copiedFlash ? plugin.theme.green : plugin.theme.subtext1
-                            ToolTip.visible: isHoveredOrHighlighted
-                            ToolTip.delay: 400
-                            ToolTip.text: root.plugin ? root.plugin.t("tip_copy", "Copy translation") : ""
-                            onClicked: if (root.m) root.m.copyTranslation()
-                        }
+                        RowLayout {
+                            id: actions
+                            spacing: Math.round(root.plugin.s(2))
 
-                        PluginIconButton {
-                            visible: root.m && root.m.detectedLang !== "" && root.m.detectedLang !== "auto"
-                            icon: "󰓡"
-                            textColor: plugin.theme.subtext1
-                            ToolTip.visible: isHoveredOrHighlighted
-                            ToolTip.delay: 400
-                            ToolTip.text: root.plugin ? root.plugin.t("tip_swap", "Swap languages") : ""
-                            onClicked: if (root.m) root.m.swapLanguages()
-                        }
+                            PluginIconButton {
+                                id: copyButton
+                                visible: root.m && root.m.status === "ok" && root.m.translatedText !== ""
+                                icon: root.m && root.m.copiedFlash ? "󰄬" : "󰆏"
+                                textColor: root.m && root.m.copiedFlash ? root.plugin.theme.green : root.plugin.theme.subtext1
+                                Accessible.role: Accessible.Button
+                                Accessible.onPressAction: clicked()
+                                Accessible.name: root.plugin ? root.plugin.t("tip_copy", "Copy translation") : ""
+                                onClicked: if (root.m) root.m.copyTranslation()
+                            }
 
-                        PluginIconButton {
-                            icon: "󰏫"
-                            textColor: root.m && root.m.editing ? plugin.theme.blue : plugin.theme.subtext1
-                            ToolTip.visible: isHoveredOrHighlighted
-                            ToolTip.delay: 400
-                            ToolTip.text: root.plugin ? root.plugin.t("tip_edit", "Type phrase") : ""
-                            onClicked: {
-                                if (!root.m) return;
-                                root.m.setEditing(!root.m.editing);
-                                if (root.m.editing) phraseInput.forceActiveFocus();
+                            PluginIconButton {
+                                id: swapButton
+                                visible: root.m && root.m.detectedLang !== "" && root.m.detectedLang !== "auto"
+                                icon: "󰓡"
+                                textColor: root.plugin.theme.subtext1
+                                Accessible.role: Accessible.Button
+                                Accessible.onPressAction: clicked()
+                                Accessible.name: root.plugin ? root.plugin.t("tip_swap", "Swap languages") : ""
+                                onClicked: if (root.m) root.m.swapLanguages()
+                            }
+
+                            PluginIconButton {
+                                id: editButton
+                                icon: "󰏫"
+                                textColor: root.m && root.m.editing ? root.plugin.theme.blue : root.plugin.theme.subtext1
+                                Accessible.role: Accessible.Button
+                                Accessible.onPressAction: clicked()
+                                Accessible.name: root.plugin ? root.plugin.t("tip_edit", "Type phrase") : ""
+                                onClicked: {
+                                    if (!root.m) return;
+                                    root.m.setEditing(!root.m.editing);
+                                    if (root.m.editing) phraseInput.forceActiveFocus();
+                                }
+                            }
+
+                            PluginIconButton {
+                                id: closeButton
+                                icon: "󰅖"
+                                textColor: root.plugin.theme.subtext1
+                                Accessible.role: Accessible.Button
+                                Accessible.onPressAction: clicked()
+                                Accessible.name: root.plugin ? root.plugin.t("tip_close", "Close") : ""
+                                onClicked: if (root.m) root.m.closeOverlay()
                             }
                         }
 
-                        PluginIconButton {
-                            icon: "󰅖"
-                            textColor: plugin.theme.subtext1
-                            ToolTip.visible: isHoveredOrHighlighted
-                            ToolTip.delay: 400
-                            ToolTip.text: root.plugin ? root.plugin.t("tip_close", "Close") : ""
-                            onClicked: if (root.m) root.m.closeOverlay()
+                        // Reserve the hint line so hovering cannot move the buttons.
+                        PluginText {
+                            width: actions.width
+                            textFormat: Text.PlainText
+                            text: {
+                                if (copyButton.isHoveredOrHighlighted) return copyButton.Accessible.name;
+                                if (swapButton.isHoveredOrHighlighted) return swapButton.Accessible.name;
+                                if (editButton.isHoveredOrHighlighted) return editButton.Accessible.name;
+                                if (closeButton.isHoveredOrHighlighted) return closeButton.Accessible.name;
+                                return " ";
+                            }
+                            font.pixelSize: Math.round(root.plugin.s(10))
+                            color: root.plugin.theme.subtext0
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -205,25 +230,25 @@ PluginWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     visible: root.m ? root.m.editing : false
-                    implicitHeight: Math.round(plugin.s(36))
-                    radius: Math.max(6, plugin.theme.borderRadius - 2)
-                    color: Qt.alpha(plugin.theme.surface0, 0.85)
+                    implicitHeight: Math.round(root.plugin.s(36))
+                    radius: Math.max(6, root.plugin.theme.borderRadius - 2)
+                    color: Qt.alpha(root.plugin.theme.surface0, 0.85)
                     border.width: 1
-                    border.color: phraseInput.activeFocus ? Qt.alpha(plugin.theme.blue, 0.8) : Qt.alpha(plugin.theme.surface2, 0.5)
+                    border.color: phraseInput.activeFocus ? Qt.alpha(root.plugin.theme.blue, 0.8) : Qt.alpha(root.plugin.theme.surface2, 0.5)
 
                     TextInput {
                         id: phraseInput
                         anchors {
                             fill: parent
-                            leftMargin: Math.round(plugin.s(10))
-                            rightMargin: Math.round(plugin.s(10))
+                            leftMargin: Math.round(root.plugin.s(10))
+                            rightMargin: Math.round(root.plugin.s(10))
                         }
                         verticalAlignment: TextInput.AlignVCenter
-                        font.family: plugin.theme.fontFamily
-                        font.pixelSize: Math.round(plugin.s(13))
-                        color: plugin.theme.text
-                        selectionColor: Qt.alpha(plugin.theme.blue, 0.35)
-                        selectedTextColor: plugin.theme.text
+                        font.family: root.plugin.theme.fontFamily
+                        font.pixelSize: Math.round(root.plugin.s(13))
+                        color: root.plugin.theme.text
+                        selectionColor: Qt.alpha(root.plugin.theme.blue, 0.35)
+                        selectedTextColor: root.plugin.theme.text
                         clip: true
 
                         onAccepted: {
@@ -245,8 +270,8 @@ PluginWindow {
                         visible: phraseInput.text === ""
                         textFormat: Text.PlainText
                         text: root.plugin.t("placeholder", "Type text to translate and press Enter…")
-                        font.pixelSize: Math.round(plugin.s(12))
-                        color: Qt.alpha(plugin.theme.subtext0, 0.7)
+                        font.pixelSize: Math.round(root.plugin.s(12))
+                        color: Qt.alpha(root.plugin.theme.subtext0, 0.7)
                         elide: Text.ElideRight
                     }
                 }

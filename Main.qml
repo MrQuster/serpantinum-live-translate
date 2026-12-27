@@ -5,6 +5,8 @@ PluginMain {
     id: root
 
     readonly property int maxInput: 2000
+    readonly property int googleQueryLimit: 6000 // encoded q, leaving room for the rest of the URL
+    readonly property int myMemoryByteLimit: 500 // UTF-8 bytes before URL encoding
     readonly property int maxCache: 32
     readonly property var supportedLangs: ["en", "ru", "uk", "es", "de", "fr", "pt", "pl", "it", "ja", "ko", "zh-CN", "tr", "ar"]
     readonly property var cyrMap: ({
@@ -77,8 +79,24 @@ PluginMain {
         return String(raw || "").replace(/\s+/g, " ").trim();
     }
 
-    function normalize(raw) {
-        return normalizeFull(raw).slice(0, maxInput);
+    function limitInput(text, provider) {
+        const myMemory = provider === "mymemory";
+        let budget = myMemory ? myMemoryByteLimit : googleQueryLimit;
+        let result = "";
+        let count = 0;
+        // Iterate by code point so neither limit can split a surrogate pair.
+        for (const ch of text) {
+            if (count >= maxInput) break;
+            const cp = ch.codePointAt(0);
+            const safe = cp >= 0xd800 && cp <= 0xdfff ? "\uFFFD" : ch;
+            const encoded = encodeURIComponent(safe);
+            // Each %HH escape represents one byte of the original UTF-8 text.
+            budget -= myMemory && encoded[0] === "%" ? encoded.length / 3 : encoded.length;
+            if (budget < 0) break;
+            result += safe;
+            count++;
+        }
+        return result.trim();
     }
 
     function isSkippable(text) {
@@ -119,6 +137,8 @@ PluginMain {
     }
 
     function closeOverlay() {
+        if (status === "loading") resetTranslation();
+        else ++_seq; // Discard pending clipboard reads even when the window is hidden.
         hideTimer.stop();
         editing = false;
         hovered = false;
@@ -220,32 +240,44 @@ PluginMain {
         if (!ok) cb(null, plugin.t("perm_missing", "Enable Network permission for Live Translate"));
     }
 
+    function resetTranslation() {
+        ++_seq;
+        copiedTimer.stop();
+        copiedFlash = false;
+        cacheHit = false;
+        sourceText = "";
+        translatedText = "";
+        detectedLang = "";
+        activeSourceLang = settingStr("sourceLang", "auto");
+        targetLang = settingStr("targetLang", defaultTargetLang());
+        truncated = false;
+        errorText = "";
+        status = "idle";
+        editing = false;
+    }
+
     function translateText(raw, sourceOverride, targetOverride) {
         if (!plugin) return;
-        const mySeq = ++_seq;
+        resetTranslation();
+        const mySeq = _seq;
         const full = normalizeFull(raw);
-        const text = full.slice(0, maxInput);
-        truncated = full.length > maxInput;
-        if (!text) {
-            sourceText = "";
-            translatedText = "";
-            errorText = "";
-            truncated = false;
-            status = "idle";
+        if (!full) {
             openOverlay(true);
             return;
         }
-        const sl = String(sourceOverride || settingStr("sourceLang", "auto")).toLowerCase();
-        const tl = String(targetOverride || settingStr("targetLang", defaultTargetLang())).toLowerCase();
+        const sl = String(sourceOverride || activeSourceLang).toLowerCase();
+        const tl = String(targetOverride || targetLang).toLowerCase();
         const preferred = settingStr("provider", "google").toLowerCase();
         const fallback = preferred === "mymemory" ? "google" : "mymemory";
+        const text = limitInput(full, preferred);
         const key = preferred + "|" + sl + "|" + tl + "|" + text;
 
         sourceText = text;
+        truncated = text.length < full.length;
         activeSourceLang = sl;
         targetLang = tl;
-        errorText = "";
-        editing = false;
+        status = "loading";
+        hideTimer.stop();
         openOverlay(false);
 
         if (!plugin.permissions.has("network")) {
@@ -255,49 +287,45 @@ PluginMain {
             return;
         }
 
-        const cached = cacheGet(key);
-        if (cached) {
-            detectedLang = cached.detectedLang;
-            translatedText = cached.text;
-            cacheHit = true;
+        // A fallback may have translated a shorter prefix. Keep that prefix on cache hits too.
+        function showResult(res, hit) {
+            sourceText = res.source;
+            truncated = sourceText.length < full.length;
+            detectedLang = res.detectedLang;
+            translatedText = res.text;
+            cacheHit = hit;
             status = "ok";
             scheduleHide();
+        }
+
+        const cached = cacheGet(key);
+        if (cached) {
+            showResult(cached, true);
             return;
         }
 
         detectedLang = sl;
-        translatedText = "";
-        cacheHit = false;
-        status = "loading";
-        hideTimer.stop();
-
-        _fetchProvider(preferred, text, sl, tl, (res, err1) => {
-            if (mySeq !== _seq) return;
-            if (res) {
-                cachePut(key, res);
-                detectedLang = res.detectedLang;
-                translatedText = res.text;
-                status = "ok";
-                scheduleHide();
-                return;
-            }
-            plugin.log.warn("primary provider failed: " + err1);
-            _fetchProvider(fallback, text, sl, tl, (res2, err2) => {
+        function request(provider, input) {
+            _fetchProvider(provider, input, sl, tl, (res, err) => {
                 if (mySeq !== _seq) return;
-                if (res2) {
-                    cachePut(key, res2);
-                    detectedLang = res2.detectedLang;
-                    translatedText = res2.text;
-                    status = "ok";
-                    scheduleHide();
+                if (res) {
+                    res.source = input;
+                    cachePut(key, res);
+                    showResult(res, false);
                     return;
                 }
-                plugin.log.error("all providers failed: " + err2);
+                if (provider === preferred) {
+                    plugin.log.warn("primary provider failed: " + err);
+                    request(fallback, limitInput(text, fallback));
+                    return;
+                }
+                plugin.log.error("all providers failed: " + err);
                 status = "error";
                 errorText = plugin.t("error_providers", "Translation failed");
                 scheduleHide();
             });
-        });
+        }
+        request(preferred, text);
     }
 
     function _readClipboard(primary, cb) {
@@ -314,44 +342,26 @@ PluginMain {
         });
     }
 
-    function _showClipboardMissingPerm() {
-        ++_seq;
-        sourceText = "";
-        translatedText = "";
-        truncated = false;
-        status = "error";
-        errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
-        openOverlay(true);
-    }
-
     function translateFromClipboard(onlyClipboard) {
-        if (!plugin || !plugin.permissions.has("clipboard")) {
-            _showClipboardMissingPerm();
-            return;
-        }
-        const tryPrimary = !onlyClipboard && settingBool("usePrimary", true);
-        if (!tryPrimary) {
-            _readClipboard(false, (text, err) => {
-                if (err === "no_clipboard") _showClipboardMissingPerm();
-                else if (text) translateText(text);
-                else openOverlay(true);
+        if (!plugin) return;
+        hideTimer.stop();
+        const mySeq = ++_seq;
+        function read(primary) {
+            _readClipboard(primary, (text, err) => {
+                if (mySeq !== _seq) return;
+                if (err === "no_clipboard") {
+                    resetTranslation();
+                    status = "error";
+                    errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
+                    openOverlay(true);
+                } else if (primary && !text && !err) {
+                    read(false);
+                } else {
+                    translateText(text);
+                }
             });
-            return;
         }
-        _readClipboard(true, (primaryText, err) => {
-            if (err === "no_clipboard") {
-                _showClipboardMissingPerm();
-                return;
-            }
-            if (primaryText) {
-                translateText(primaryText);
-                return;
-            }
-            _readClipboard(false, clipText => {
-                if (clipText) translateText(clipText);
-                else openOverlay(true);
-            });
-        });
+        read(!onlyClipboard && settingBool("usePrimary", true));
     }
 
     Timer {
@@ -392,7 +402,7 @@ PluginMain {
         }
 
         function open() {
-            root.openOverlay(true);
+            root.translateText("");
             return "ok";
         }
 

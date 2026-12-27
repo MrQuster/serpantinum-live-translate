@@ -4,9 +4,10 @@ import glob
 import json
 import os
 import re
-import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 
 PLUGIN_ID = "mrquster.live-translate"
 IPC_CMD = f"serpantinum plugin ipc {PLUGIN_ID} toggle"
@@ -76,7 +77,10 @@ def normalize_combo(raw, main_mod="SUPER"):
 
 
 def detect_main_mod(text):
-    m = re.search(r'(?m)^\s*(?:local\s+)?\$?mainMod\s*=\s*["\']?([A-Za-z0-9_]+)["\']?', text)
+    m = re.search(
+        r'(?m)^\s*(?:local\s+)?\$?mainMod\s*=\s*'
+        r'(?:_G\.mainMod\s+or\b\s*)?["\']?([A-Za-z0-9_]+)\b(?!\.)', text,
+    )
     if m:
         return MOD_ALIASES.get(m.group(1).upper(), m.group(1).upper())
     return "SUPER"
@@ -226,6 +230,28 @@ def scan_external_conflict(files, target_path, kind, target_norm):
     return None
 
 
+def lua_bind_offset(source):
+    """Insert before a module's final return, including multiline return values."""
+    # Skip Lua comments and strings, then track blocks to ignore nested returns.
+    tokens = re.compile(
+        r'--\[(=*)\[.*?\]\1\]|--[^\n]*|\[(=*)\[.*?\]\2\]|'
+        r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|'''
+        r'\b(?:if|function|do|repeat|end|until|return)\b',
+        re.DOTALL,
+    )
+    depth = 0
+    for token in tokens.finditer(source):
+        word = token.group()
+        if word in ("if", "function", "do", "repeat"):
+            depth += 1
+        elif word in ("end", "until"):
+            depth -= 1
+        elif word == "return" and depth == 0:
+            start = source.rfind("\n", 0, token.start()) + 1
+            return token.start() if source[start:token.start()].strip() else start
+    return len(source)
+
+
 def update_lua(real_path, mods, key, replace_conflict):
     with open(real_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
@@ -263,14 +289,16 @@ def update_lua(real_path, mods, key, replace_conflict):
 
         new_lines.append(line)
 
+    updated = "".join(new_lines)
     if target_norm:
         combo_str = " + ".join(mods + [key])
         bind_line = f'hl.bind("{combo_str}", hl.dsp.exec_cmd("{IPC_CMD}")) {LUA_MARKER}\n'
-        if new_lines and not new_lines[-1].endswith("\n"):
-            new_lines[-1] += "\n"
-        new_lines.append(bind_line)
+        offset = lua_bind_offset(updated)
+        if offset and updated[offset - 1] != "\n":
+            bind_line = "\n" + bind_line
+        updated = updated[:offset] + bind_line + updated[offset:]
 
-    return original, "".join(new_lines), "", ""
+    return original, updated, "", ""
 
 
 def update_conf(real_path, mods, key, replace_conflict):
@@ -319,15 +347,27 @@ def update_conf(real_path, mods, key, replace_conflict):
     return original, "".join(new_lines), "", ""
 
 
+def atomic_write(path, data, mode):
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+        os.replace(tmp_path, path)
+    except OSError:
+        os.unlink(tmp_path)
+        raise
+
+
 def write_atomic_with_backup(real_path, content):
     if not os.access(real_path, os.W_OK):
         raise PermissionError("file is read-only")
-    backup_path = real_path + ".bak"
-    shutil.copyfile(real_path, backup_path)
-    tmp_path = real_path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp_path, real_path)
+    backup_path = real_path + f".{PLUGIN_ID}.bak"
+    with open(real_path, "rb") as f:
+        mode = stat.S_IMODE(os.fstat(f.fileno()).st_mode)
+        atomic_write(backup_path, f.read(), mode)
+    atomic_write(real_path, content.encode("utf-8"), mode)
     return backup_path
 
 

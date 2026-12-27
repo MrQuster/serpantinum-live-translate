@@ -20,7 +20,7 @@
   "tip_swap": "Swap languages",
   "tip_edit": "Type phrase",
   "tip_close": "Close",
-  "truncated_note": "Input shortened to {max} characters",
+  "truncated_note": "Input shortened to fit the translation limit",
   "perm_missing": "Enable Network permission for Live Translate",
   "perm_clipboard_missing": "Enable Clipboard permission to read copied text",
   "error_providers": "Translation failed",
