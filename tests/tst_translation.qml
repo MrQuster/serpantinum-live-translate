@@ -11,9 +11,12 @@ TestCase {
             id: api
             property var ipc
             property bool allowClipboard: true
+            property bool allowExec: true
             property var requests: []
             property var reads: []
-            property var permissions: ({ has: p => p !== "clipboard" || allowClipboard })
+            property var permissions: ({
+                has: p => (p !== "clipboard" || allowClipboard) && (p !== "exec" || allowExec)
+            })
             property var windows: ({ open() {}, close() {}, isOpen() { return false; } })
             property var log: ({ warn() {}, error() {} })
 
@@ -31,6 +34,7 @@ TestCase {
 
     function init() {
         api.allowClipboard = true;
+        api.allowExec = true;
         api.reads = [];
         api.requests = [];
         main._cache = {};
@@ -71,6 +75,39 @@ TestCase {
         api.reads.shift()(0, "/tmp/example.txt");
         compareEmpty();
         compare(api.requests.length, 0);
+    }
+
+    function test_execPermissionMissing() {
+        api.allowExec = false;
+        api.ipc.toggle();
+        compare(main.status, "error");
+        compare(main.errorText, "perm_exec_missing");
+        verify(main.editing);
+        compare(api.reads.length, 0);
+        compare(api.requests.length, 0);
+
+        api.allowExec = true;
+        api.ipc.clipboard();
+        api.reads.shift()(1, "");
+        compareEmpty();
+    }
+
+    function test_wlPasteMissing() {
+        api.ipc.toggle();
+        api.reads.shift()(-1, "");
+        compare(main.status, "error");
+        compare(main.errorText, "wl_paste_missing");
+        verify(main.editing);
+        compare(api.reads.length, 0);
+        compare(api.requests.length, 0);
+
+        // A failed primary selection can still be followed by a normal clipboard read.
+        api.ipc.toggle();
+        api.reads.shift()(1, "");
+        api.reads.shift()(0, "copied text");
+        compare(main.sourceText, "copied text");
+        compare(main.errorText, "");
+        compare(api.requests.length, 1);
     }
 
     function test_staleReplies() {

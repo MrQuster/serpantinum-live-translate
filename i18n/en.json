@@ -23,6 +23,8 @@
   "truncated_note": "Input shortened to fit the translation limit",
   "perm_missing": "Enable Network permission for Live Translate",
   "perm_clipboard_missing": "Enable Clipboard permission to read copied text",
+  "perm_exec_missing": "Enable Run commands permission to read the clipboard",
+  "wl_paste_missing": "Cannot start wl-paste. Install wl-clipboard to read the clipboard.",
   "error_providers": "Translation failed",
   "set_hotkey": "Hotkey",
   "set_hotkey_desc": "Click and press a key combination (Hyprland)",

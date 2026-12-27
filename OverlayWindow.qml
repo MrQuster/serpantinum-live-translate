@@ -153,12 +153,13 @@ PluginWindow {
                         }
                     }
 
-                    Column {
+                    ColumnLayout {
                         Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: false
                         spacing: Math.round(root.plugin.s(2))
 
                         RowLayout {
-                            id: actions
+                            Layout.alignment: Qt.AlignRight
                             spacing: Math.round(root.plugin.s(2))
 
                             PluginIconButton {
@@ -208,9 +209,20 @@ PluginWindow {
                             }
                         }
 
-                        // Reserve the hint line so hovering cannot move the buttons.
+                        // Size the column before hover, even when only Edit and Close are visible.
+                        FontMetrics {
+                            id: hintMetrics
+                            font: actionHint.font
+                        }
+
                         PluginText {
-                            width: actions.width
+                            id: actionHint
+                            Layout.alignment: Qt.AlignRight
+                            Layout.minimumWidth: Math.ceil(Math.max(
+                                copyButton.visible ? hintMetrics.advanceWidth(copyButton.Accessible.name) : 0,
+                                swapButton.visible ? hintMetrics.advanceWidth(swapButton.Accessible.name) : 0,
+                                hintMetrics.advanceWidth(editButton.Accessible.name),
+                                hintMetrics.advanceWidth(closeButton.Accessible.name))) + 2
                             textFormat: Text.PlainText
                             text: {
                                 if (copyButton.isHoveredOrHighlighted) return copyButton.Accessible.name;

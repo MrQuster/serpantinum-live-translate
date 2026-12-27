@@ -23,6 +23,8 @@
   "truncated_note": "Текст сокращён из-за ограничения сервиса",
   "perm_missing": "Включите разрешение «Сеть» для Live Translate",
   "perm_clipboard_missing": "Включите разрешение «Буфер обмена», чтобы читать текст",
+  "perm_exec_missing": "Включите разрешение «Запуск команд», чтобы читать буфер обмена",
+  "wl_paste_missing": "Не удалось запустить wl-paste. Установите пакет wl-clipboard.",
   "error_providers": "Ошибка перевода",
   "set_hotkey": "Горячая клавиша",
   "set_hotkey_desc": "Нажмите и задайте комбинацию клавиш (Hyprland)",

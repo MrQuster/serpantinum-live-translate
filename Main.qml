@@ -336,10 +336,16 @@ PluginMain {
         const cmd = primary
             ? ["wl-paste", "--primary", "--no-newline", "--type", "text"]
             : ["wl-paste", "--no-newline", "--type", "text"];
-        plugin.exec(cmd, (code, out) => {
+        const started = plugin.exec(cmd, (code, out) => {
+            // Serpantinum reports -1 when it cannot start the command.
+            if (code === -1 || code === 127) {
+                cb("", "no_wl_paste");
+                return;
+            }
             const full = code === 0 ? normalizeFull(out) : "";
             cb(isSkippable(full) ? "" : full, "");
         });
+        if (started === false) cb("", "no_exec");
     }
 
     function translateFromClipboard(onlyClipboard) {
@@ -349,12 +355,18 @@ PluginMain {
         function read(primary) {
             _readClipboard(primary, (text, err) => {
                 if (mySeq !== _seq) return;
-                if (err === "no_clipboard") {
+                if (err) {
                     resetTranslation();
                     status = "error";
-                    errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
+                    if (err === "no_exec") {
+                        errorText = plugin.t("perm_exec_missing", "Enable Run commands permission to read the clipboard");
+                    } else if (err === "no_wl_paste") {
+                        errorText = plugin.t("wl_paste_missing", "Cannot start wl-paste. Install wl-clipboard to read the clipboard.");
+                    } else {
+                        errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
+                    }
                     openOverlay(true);
-                } else if (primary && !text && !err) {
+                } else if (primary && !text) {
                     read(false);
                 } else {
                     translateText(text);
