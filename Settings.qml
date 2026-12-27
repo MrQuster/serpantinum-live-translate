@@ -13,6 +13,16 @@ SettingsPage {
 
     readonly property string ipcCmd: "serpantinum plugin ipc mrquster.live-translate toggle"
     readonly property string currentHotkey: plugin ? String(plugin.setting("hotkey", "")) : ""
+    readonly property var targetLangCodes: ["en", "ru", "uk", "es", "de", "fr", "pt", "pl", "it", "ja", "ko", "zh-CN", "tr", "ar"]
+    readonly property var targetLangLabels: [
+        "English (en)", "Русский (ru)", "Українська (uk)", "Español (es)",
+        "Deutsch (de)", "Français (fr)", "Português (pt)", "Polski (pl)",
+        "Italiano (it)", "日本語 (ja)", "한국어 (ko)", "中文 (zh-CN)",
+        "Türkçe (tr)", "العربية (ar)"
+    ]
+    readonly property var sourceLangCodes: ["auto"].concat(targetLangCodes)
+    readonly property var sourceLangLabels: [plugin ? plugin.t("opt_auto", "Auto-detect") : "Auto-detect"].concat(targetLangLabels)
+    readonly property string defaultTarget: plugin && plugin.main ? plugin.main.defaultTargetLang() : "en"
 
     function keyNameFor(event) {
         const k = event.key;
@@ -90,14 +100,37 @@ SettingsPage {
                     : plugin.t("rebind_cleared", "Hotkey removed");
                 return;
             }
+            if (res.error === "need_modifier") {
+                statusKind = "error";
+                statusText = plugin.t("rebind_need_mod", "Include SUPER, CTRL, or ALT (unless using an F key)");
+                return;
+            }
             if (res.error === "conflict") {
                 statusKind = "conflict";
                 pendingCombo = res.combo || combo;
                 statusText = plugin.t("rebind_conflict", "{combo} is already in use").replace("{combo}", pendingCombo);
                 return;
             }
+            if (res.error === "multiline_conflict") {
+                statusKind = "error";
+                statusText = plugin.t("rebind_multiline", "{combo} is bound across multiple lines — edit it manually").replace("{combo}", res.combo || combo);
+                return;
+            }
+            if (res.error === "external_conflict") {
+                statusKind = "error";
+                statusText = plugin.t("rebind_external_conflict", "{combo} is already bound in {file}")
+                    .replace("{combo}", res.combo || combo)
+                    .replace("{file}", res.conflict_file || "");
+                return;
+            }
+            if (res.error === "readonly") {
+                if (plugin.clipboard && plugin.permissions.has("clipboard")) plugin.clipboard.copy(root.ipcCmd);
+                statusKind = "error";
+                statusText = plugin.t("rebind_readonly", "Keybind file is read-only — command copied");
+                return;
+            }
             if (res.error === "no_config") {
-                if (plugin.clipboard) plugin.clipboard.copy(root.ipcCmd);
+                if (plugin.clipboard && plugin.permissions.has("clipboard")) plugin.clipboard.copy(root.ipcCmd);
                 statusKind = "error";
                 statusText = plugin.t("rebind_no_config", "Hyprland config not found — command copied");
                 return;
@@ -108,12 +141,10 @@ SettingsPage {
     }
 
     function copyIpcCmd() {
-        if (!plugin) return;
-        if (plugin.clipboard) {
-            plugin.clipboard.copy(ipcCmd);
-            statusKind = "ok";
-            statusText = plugin.t("cmd_copied", "IPC command copied");
-        }
+        if (!plugin || !plugin.clipboard || !plugin.permissions.has("clipboard")) return;
+        plugin.clipboard.copy(ipcCmd);
+        statusKind = "ok";
+        statusText = plugin.t("cmd_copied", "IPC command copied");
     }
 
     PluginCard {
@@ -199,6 +230,15 @@ SettingsPage {
                         const key = root.keyNameFor(event);
                         if (!key) return;
                         const mods = [];
+                        const hasPrimaryMod = (event.modifiers & Qt.MetaModifier)
+                            || (event.modifiers & Qt.ControlModifier)
+                            || (event.modifiers & Qt.AltModifier);
+                        const isFKey = /^F([1-9]|1[0-2])$/.test(key);
+                        if (!isFKey && !hasPrimaryMod) {
+                            root.statusKind = "error";
+                            root.statusText = root.plugin ? root.plugin.t("rebind_need_mod", "Include SUPER, CTRL, or ALT (unless using an F key)") : "";
+                            return;
+                        }
                         if (event.modifiers & Qt.MetaModifier) mods.push("SUPER");
                         if (event.modifiers & Qt.ControlModifier) mods.push("CTRL");
                         if (event.modifiers & Qt.AltModifier) mods.push("ALT");
@@ -220,6 +260,7 @@ SettingsPage {
                 }
 
                 PluginIconButton {
+                    visible: root.plugin !== null && root.plugin.permissions.has("clipboard")
                     icon: "󰆏"
                     onClicked: root.copyIpcCmd()
                 }
@@ -233,6 +274,7 @@ SettingsPage {
                 PluginText {
                     Layout.fillWidth: true
                     text: root.statusText
+                    textFormat: Text.PlainText
                     font.pixelSize: Math.round(root.plugin ? root.plugin.s(11) : 11)
                     color: {
                         if (!root.plugin) return "transparent";
@@ -258,10 +300,11 @@ SettingsPage {
             Layout.fillWidth: true
             text: root.plugin ? root.plugin.t("set_source", "Source language") : "Source language"
         }
-        PluginInput {
+        PluginDropdown {
             settingKey: "sourceLang"
             defaultValue: "auto"
-            implicitWidth: Math.round(root.plugin ? root.plugin.s(130) : 130)
+            options: root.sourceLangLabels
+            values: root.sourceLangCodes
         }
     }
 
@@ -271,10 +314,11 @@ SettingsPage {
             Layout.fillWidth: true
             text: root.plugin ? root.plugin.t("set_target", "Target language") : "Target language"
         }
-        PluginInput {
+        PluginDropdown {
             settingKey: "targetLang"
-            defaultValue: "ru"
-            implicitWidth: Math.round(root.plugin ? root.plugin.s(130) : 130)
+            defaultValue: root.defaultTarget
+            options: root.targetLangLabels
+            values: root.targetLangCodes
         }
     }
 

@@ -3,11 +3,12 @@
 Translate highlighted text, the clipboard, or a typed phrase in a native [Serpantinum](https://github.com/ilyamiro/serpantinum) overlay without alt-tabbing.
 
 - Reads the Wayland primary selection first (configurable), falling back to the clipboard or an inline input box
-- Translates via Google Translate with automatic MyMemory fallback and a 32-entry LRU cache
-- Uses Serpantinum's native glass overlay (`layer: "overlay"`) and theme colors — never steals keyboard focus unless typing
-- Pause auto-hide on hover, copy translation, swap languages, or edit inline
+- Translates via Google Translate with automatic MyMemory fallback (`Autodetect` + `responseStatus` checks) and a 32-entry LRU cache
+- Uses Serpantinum's native glass overlay (`layer: "overlay"`) and theme colors — never steals keyboard focus unless typing (exclusive focus on Sway/Hyprland while editing)
+- Renders text as plain text (`Text.PlainText`), scrolls long translations up to 2000 characters, and shows a notice when input is shortened
+- Pause auto-hide on hover, copy translation, swap languages for the current phrase (keeping saved `auto` detection intact), or edit inline
+- Rebind the hotkey directly inside plugin settings (Hyprland `hyprland.lua` / `config/keybinds.lua` and `hyprland.conf`) with backup, symlink support, conflict detection, and no lock-screen trigger
 - Optional Cyrillic-to-Latin transliteration
-- Rebind the hotkey directly inside plugin settings (Hyprland Lua and `.conf` configs)
 - English and Russian translations included
 
 ![Live Translate Overlay](preview.png)
@@ -51,8 +52,20 @@ Example Hyprland bind (`keybinds.conf`):
 bind = SUPER, T, exec, serpantinum plugin ipc mrquster.live-translate toggle
 ```
 
+Note: The generated bind does not set `locked = true`, so it will not trigger on the lock screen or leak clipboard contents while locked.
+
+## Removing the hotkey
+
+Before uninstalling the plugin, click the clear button (`×`) next to the hotkey in plugin settings, run:
+
+```sh
+python3 ~/.local/share/serpantinum/plugins/mrquster.live-translate/rebind.py --clear
+```
+
+or delete the single line ending with `mrquster.live-translate:managed` from your Hyprland keybinds file. (A `.bak` backup is saved alongside the resolved config file before every change.)
+
 ## Permissions
 
-- **Network (`network`)**: Sends the text to be translated to `translate.googleapis.com` (and `api.mymemory.translated.net` as fallback).
-- **Clipboard (`clipboard`)**: Copies the translated text when clicking the copy button.
-- **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) to read the current selection or clipboard on demand, and runs `rebind.py` only when you change the hotkey in Settings (updates the Hyprland keybind line marked with `mrquster.live-translate` and runs `hyprctl reload`).
+- **Network (`network`)**: Sends the text to be translated to `translate.googleapis.com` (and `api.mymemory.translated.net` as fallback) only when triggered.
+- **Clipboard (`clipboard`)**: Required both to read the selection/clipboard (via `wl-paste`) and to copy the translated text or IPC command.
+- **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) only when both `clipboard` and `exec` permissions are enabled, and runs `rebind.py` only when you explicitly change or clear the hotkey in Settings.

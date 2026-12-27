@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Safely bind/unbind the Live Translate IPC hotkey in Hyprland config."""
+import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
 PLUGIN_ID = "mrquster.live-translate"
 IPC_CMD = f"serpantinum plugin ipc {PLUGIN_ID} toggle"
-MARKER = PLUGIN_ID
+LUA_MARKER = f"-- {PLUGIN_ID}:managed"
+CONF_MARKER = f"# {PLUGIN_ID}:managed"
 MOD_ORDER = ["SUPER", "CTRL", "ALT", "SHIFT"]
+NON_SHIFT_MODS = {"SUPER", "CTRL", "ALT"}
 MOD_ALIASES = {
     "SUPER": "SUPER", "META": "SUPER", "WIN": "SUPER", "LOGO": "SUPER", "MOD4": "SUPER",
     "CTRL": "CTRL", "CONTROL": "CTRL", "MOD2": "CTRL",
@@ -17,6 +21,7 @@ MOD_ALIASES = {
     "SHIFT": "SHIFT",
 }
 VALID_KEY = re.compile(r"^[A-Za-z0-9_]+$")
+FKEY_RE = re.compile(r"^F([1-9]|1[0-2])$")
 
 
 def fail(msg, **extra):
@@ -27,7 +32,7 @@ def fail(msg, **extra):
 
 
 def parse_combo(raw):
-    parts = [p.strip() for p in re.split(r"[+\s,]+", raw.strip()) if p.strip()]
+    parts = [p.strip() for p in re.split(r"[+\s,_]+", raw.strip()) if p.strip()]
     if not parts:
         return [], ""
     mods = []
@@ -39,36 +44,35 @@ def parse_combo(raw):
             if norm not in mods:
                 mods.append(norm)
         elif key == "" and VALID_KEY.match(p):
-            key = p.upper() if len(p) == 1 or up.startswith("F") and up[1:].isdigit() else p
+            key = p.upper() if len(p) == 1 or FKEY_RE.match(up) else p
         else:
             fail(f"Invalid hotkey: {raw}")
     if not key:
         fail("Press a non-modifier key")
+    if not FKEY_RE.match(key.upper()) and not any(m in NON_SHIFT_MODS for m in mods):
+        fail("need_modifier")
     mods.sort(key=lambda m: MOD_ORDER.index(m))
     return mods, key
 
 
 def normalize_combo(raw, main_mod="SUPER"):
     s = raw.replace("$mainMod", main_mod).replace("mainMod", main_mod)
-    s = s.replace("..", "+").replace('"', "").replace("'", "")
-    try:
-        parts = [p.strip() for p in re.split(r"[+\s,]+", s.strip()) if p.strip()]
-        mods = []
-        key = ""
-        for p in parts:
-            up = p.upper()
-            if up in MOD_ALIASES and key == "":
-                norm = MOD_ALIASES[up]
-                if norm not in mods:
-                    mods.append(norm)
-            elif key == "":
-                key = up
-        if not key:
-            return ""
-        mods.sort(key=lambda m: MOD_ORDER.index(m))
-        return " + ".join(mods + [key])
-    except Exception:
+    s = s.replace("..", "+").replace('"', "").replace("'", "").replace("_", "+")
+    parts = [p.strip() for p in re.split(r"[+\s,]+", s.strip()) if p.strip()]
+    mods = []
+    key = ""
+    for p in parts:
+        up = p.upper()
+        if up in MOD_ALIASES and key == "":
+            norm = MOD_ALIASES[up]
+            if norm not in mods:
+                mods.append(norm)
+        elif key == "":
+            key = up
+    if not key:
         return ""
+    mods.sort(key=lambda m: MOD_ORDER.index(m))
+    return " + ".join(mods + [key])
 
 
 def detect_main_mod(text):
@@ -78,89 +82,253 @@ def detect_main_mod(text):
     return "SUPER"
 
 
-def write_atomic(path, content):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(content)
-    os.replace(tmp, path)
+def lua_paren_delta(line):
+    """Count '(' minus ')' outside Lua strings and single-line comments."""
+    depth = 0
+    i = 0
+    n = len(line)
+    in_str = None
+    while i < n:
+        ch = line[i]
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        else:
+            if ch == "-" and i + 1 < n and line[i + 1] == "-":
+                break
+            if ch in ("'", '"'):
+                in_str = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+        i += 1
+    return depth
+
+
+def is_managed_line(line, kind):
+    marker = LUA_MARKER if kind == "lua" else CONF_MARKER
+    return line.rstrip("\r\n").rstrip().endswith(" " + marker)
+
+
+def collect_lua_files(entry_path):
+    files = []
+    seen = set()
+    base_dir = os.path.dirname(entry_path)
+
+    def walk(path):
+        real = os.path.realpath(path)
+        if real in seen or not os.path.isfile(real):
+            return
+        seen.add(real)
+        files.append(path)
+        try:
+            with open(real, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return
+        for m in re.finditer(r'require\s*\(\s*["\']([^"\']+)["\']\s*\)', text):
+            rel = m.group(1).replace(".", "/")
+            if not rel.endswith(".lua"):
+                rel += ".lua"
+            walk(os.path.join(base_dir, rel))
+
+    walk(entry_path)
+    return files
+
+
+def collect_conf_files(entry_path):
+    files = []
+    seen = set()
+
+    def walk(path):
+        real = os.path.realpath(path)
+        if real in seen or not os.path.isfile(real):
+            return
+        seen.add(real)
+        files.append(path)
+        cur_dir = os.path.dirname(path)
+        try:
+            with open(real, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return
+        for m in re.finditer(r'(?m)^\s*source\s*=\s*(.+?)\s*$', text):
+            raw = m.group(1).split("#", 1)[0].strip()
+            raw = os.path.expandvars(os.path.expanduser(raw))
+            if not os.path.isabs(raw):
+                raw = os.path.join(cur_dir, raw)
+            for match in sorted(glob.glob(raw)):
+                walk(match)
+
+    walk(entry_path)
+    return files
 
 
 def find_config():
-    home = os.path.expanduser("~")
-    candidates = [
-        ("lua", os.path.join(home, ".config", "hypr", "config", "keybinds.lua")),
-        ("conf", os.path.join(home, ".config", "hypr", "hyprland.conf")),
-    ]
-    for kind, path in candidates:
-        if os.path.isfile(path):
-            return kind, path
-    return None, None
+    hypr_dir = os.path.join(os.path.expanduser("~"), ".config", "hypr")
+    entry_lua = os.path.join(hypr_dir, "hyprland.lua")
+    standalone_lua = os.path.join(hypr_dir, "config", "keybinds.lua")
+    entry_conf = os.path.join(hypr_dir, "hyprland.conf")
+
+    if os.path.isfile(entry_lua):
+        all_files = collect_lua_files(entry_lua)
+        target = next(
+            (p for p in all_files if "keybind" in os.path.basename(p).lower() or "bind" in os.path.basename(p).lower()),
+            entry_lua,
+        )
+        return "lua", target, all_files
+    if os.path.isfile(standalone_lua):
+        return "lua", standalone_lua, [standalone_lua]
+    if os.path.isfile(entry_conf):
+        all_files = collect_conf_files(entry_conf)
+        return "conf", entry_conf, all_files
+    return None, None, []
 
 
-def update_lua(path, mods, key, replace_conflict):
-    with open(path, "r", encoding="utf-8") as f:
+def scan_external_conflict(files, target_path, kind, target_norm):
+    target_real = os.path.realpath(target_path)
+    if not target_norm:
+        return None
+    lua_bind_re = re.compile(r'^\s*hl\.bind\(\s*([^,]+?)\s*,\s*(.+?)\s*\)\s*(?:--.*)?$')
+    conf_bind_re = re.compile(r'^\s*bind[a-z]*\s*=\s*([^,]*),\s*([^,]*),\s*(.+?)\s*(?:#.*)?$')
+
+    for path in files:
+        if os.path.realpath(path) == target_real:
+            continue
+        try:
+            with open(os.path.realpath(path), "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            continue
+        main_mod = detect_main_mod(text)
+        for line in text.splitlines():
+            if is_managed_line(line, kind):
+                continue
+            if kind == "lua":
+                if re.match(r'^\s*hl\.bind\(', line):
+                    if lua_paren_delta(line) > 0:
+                        lhs_m = re.match(r'^\s*hl\.bind\(\s*([^,]+)', line)
+                        if lhs_m and normalize_combo(lhs_m.group(1), main_mod) == target_norm:
+                            return (path, line.strip(), True)
+                        continue
+                    m = lua_bind_re.match(line)
+                    if m and normalize_combo(m.group(1), main_mod) == target_norm:
+                        return (path, m.group(2).strip(), False)
+            else:
+                stripped = line.rstrip()
+                m = conf_bind_re.match(stripped)
+                if m and normalize_combo(f"{m.group(1)} + {m.group(2)}", main_mod) == target_norm:
+                    return (path, m.group(3).strip(), stripped.endswith("\\"))
+    return None
+
+
+def update_lua(real_path, mods, key, replace_conflict):
+    with open(real_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
-    full_text = "".join(lines)
-    main_mod = detect_main_mod(full_text)
+    original = "".join(lines)
+    main_mod = detect_main_mod(original)
     target_norm = " + ".join(mods + [key.upper()]) if key else ""
-    new_lines = []
     bind_re = re.compile(r'^\s*hl\.bind\(\s*([^,]+?)\s*,\s*(.+?)\s*\)\s*(?:--.*)?$')
+    new_lines = []
+    call_depth = 0
 
     for line in lines:
-        if MARKER in line:
+        if call_depth > 0:
+            call_depth = max(0, call_depth + lua_paren_delta(line))
+            new_lines.append(line)
             continue
-        if target_norm:
-            m = bind_re.match(line.rstrip("\n"))
-            if m:
-                lhs_norm = normalize_combo(m.group(1), main_mod)
-                if lhs_norm == target_norm:
-                    if not replace_conflict:
-                        return None, m.group(2).strip()
-                    continue
+
+        if is_managed_line(line, "lua"):
+            continue
+
+        if target_norm and re.match(r'^\s*hl\.bind\(', line):
+            delta = lua_paren_delta(line)
+            if delta > 0:
+                lhs_m = re.match(r'^\s*hl\.bind\(\s*([^,]+)', line)
+                if lhs_m and normalize_combo(lhs_m.group(1), main_mod) == target_norm:
+                    return None, None, "multiline_conflict", line.strip()
+                call_depth = delta
+                new_lines.append(line)
+                continue
+            m = bind_re.match(line.rstrip("\r\n"))
+            if m and normalize_combo(m.group(1), main_mod) == target_norm:
+                if not replace_conflict:
+                    return None, None, "conflict", m.group(2).strip()
+                continue
+
         new_lines.append(line)
 
     if target_norm:
         combo_str = " + ".join(mods + [key])
-        bind_line = f'hl.bind("{combo_str}", hl.dsp.exec_cmd("{IPC_CMD}"), {{ locked = true }}) -- {MARKER}\n'
+        bind_line = f'hl.bind("{combo_str}", hl.dsp.exec_cmd("{IPC_CMD}")) {LUA_MARKER}\n'
         if new_lines and not new_lines[-1].endswith("\n"):
             new_lines[-1] += "\n"
         new_lines.append(bind_line)
 
-    return "".join(new_lines), ""
+    return original, "".join(new_lines), "", ""
 
 
-def update_conf(path, mods, key, replace_conflict):
-    with open(path, "r", encoding="utf-8") as f:
+def update_conf(real_path, mods, key, replace_conflict):
+    with open(real_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
 
-    full_text = "".join(lines)
-    main_mod = detect_main_mod(full_text)
+    original = "".join(lines)
+    main_mod = detect_main_mod(original)
     target_norm = " + ".join(mods + [key.upper()]) if key else ""
-    new_lines = []
     bind_re = re.compile(r'^\s*bind[a-z]*\s*=\s*([^,]*),\s*([^,]*),\s*(.+?)\s*(?:#.*)?$')
+    new_lines = []
+    continued = False
 
     for line in lines:
-        if MARKER in line:
+        raw = line.rstrip("\r\n")
+        ends_cont = raw.rstrip().endswith("\\") and not raw.rstrip().endswith("\\\\")
+
+        if continued:
+            continued = ends_cont
+            new_lines.append(line)
             continue
+
+        if is_managed_line(line, "conf"):
+            continued = ends_cont
+            continue
+
         if target_norm:
-            m = bind_re.match(line.rstrip("\n"))
-            if m:
-                lhs_norm = normalize_combo(f"{m.group(1)} + {m.group(2)}", main_mod)
-                if lhs_norm == target_norm:
-                    if not replace_conflict:
-                        return None, m.group(3).strip()
-                    continue
+            m = bind_re.match(raw)
+            if m and normalize_combo(f"{m.group(1)} + {m.group(2)}", main_mod) == target_norm:
+                if ends_cont:
+                    return None, None, "multiline_conflict", raw.strip()
+                if not replace_conflict:
+                    return None, None, "conflict", m.group(3).strip()
+                continue
+
+        continued = ends_cont
         new_lines.append(line)
 
     if target_norm:
         mod_str = " ".join(mods)
-        bind_line = f"bind = {mod_str}, {key}, exec, {IPC_CMD} # {MARKER}\n"
+        bind_line = f"bind = {mod_str}, {key}, exec, {IPC_CMD} {CONF_MARKER}\n"
         if new_lines and not new_lines[-1].endswith("\n"):
             new_lines[-1] += "\n"
         new_lines.append(bind_line)
 
-    return "".join(new_lines), ""
+    return original, "".join(new_lines), "", ""
+
+
+def write_atomic_with_backup(real_path, content):
+    if not os.access(real_path, os.W_OK):
+        raise PermissionError("file is read-only")
+    backup_path = real_path + ".bak"
+    shutil.copyfile(real_path, backup_path)
+    tmp_path = real_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp_path, real_path)
+    return backup_path
 
 
 def reload_hyprland():
@@ -184,10 +352,11 @@ def main():
         else:
             combo_args.append(a)
 
-    kind, path = find_config()
+    kind, path, all_files = find_config()
     if not path:
         fail("no_config", cmd=IPC_CMD)
 
+    real_path = os.path.realpath(path)
     if clear:
         mods, key = [], ""
     else:
@@ -196,16 +365,35 @@ def main():
             fail("Empty hotkey")
         mods, key = parse_combo(raw)
 
-    updater = update_lua if kind == "lua" else update_conf
-    updated, conflict = updater(path, mods, key, replace_conflict)
-    if conflict:
-        fail("conflict", conflict=conflict, combo=" + ".join(mods + [key]), file=path)
+    target_norm = " + ".join(mods + [key.upper()]) if key else ""
+    ext = scan_external_conflict(all_files, path, kind, target_norm)
+    if ext:
+        ext_path, ext_desc, is_multi = ext
+        fail(
+            "multiline_conflict" if is_multi else "external_conflict",
+            conflict=ext_desc,
+            conflict_file=ext_path,
+            combo=target_norm,
+            file=real_path,
+        )
 
-    write_atomic(path, updated)
-    reloaded = reload_hyprland()
+    updater = update_lua if kind == "lua" else update_conf
+    original, updated, err_kind, conflict = updater(real_path, mods, key, replace_conflict)
+    if err_kind:
+        fail(err_kind, conflict=conflict, combo=target_norm, file=real_path)
+
+    backup_path = ""
+    if updated != original:
+        try:
+            backup_path = write_atomic_with_backup(real_path, updated)
+        except OSError as exc:
+            fail("readonly", detail=str(exc), cmd=IPC_CMD, file=real_path)
+
+    reloaded = reload_hyprland() if updated != original else False
     print(json.dumps({
         "ok": True,
-        "file": path,
+        "file": real_path,
+        "backup": backup_path,
         "combo": " + ".join(mods + [key]) if key else "",
         "reloaded": reloaded,
     }, ensure_ascii=False))

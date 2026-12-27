@@ -19,7 +19,7 @@
       { "id": "overlay", "file": "OverlayWindow.qml" }
     ],
     "menuItems": [
-      { "id": "translate", "name": "@name", "icon": "󰗊", "action": { "window": "overlay" } }
+      { "id": "translate", "name": "@name", "icon": "󰗊", "action": { "ipc": "toggle" } }
     ],
     "settings": "Settings.qml"
   }
