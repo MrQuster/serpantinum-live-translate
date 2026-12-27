@@ -182,13 +182,7 @@ SettingsPage {
                     implicitWidth: Math.max(Math.round(root.plugin ? root.plugin.s(150) : 150), captureLabel.implicitWidth + Math.round(root.plugin ? root.plugin.s(24) : 24))
                     implicitHeight: Math.round(root.plugin ? root.plugin.s(34) : 34)
                     radius: root.plugin ? root.plugin.theme.borderRadius : 8
-                    color: root.recording
-                        ? (root.plugin ? Qt.alpha(root.plugin.theme.blue, 0.2) : "transparent")
-                        : (root.plugin ? root.plugin.theme.surface1 : "transparent")
-                    border.width: 1
-                    border.color: root.recording
-                        ? (root.plugin ? root.plugin.theme.blue : "transparent")
-                        : (root.plugin ? Qt.alpha(root.plugin.theme.surface2, 0.6) : "transparent")
+                    color: root.plugin ? (root.recording ? root.plugin.theme.blue : root.plugin.theme.surface1) : "transparent"
 
                     PluginText {
                         id: captureLabel
@@ -200,7 +194,7 @@ SettingsPage {
                         }
                         font.pixelSize: Math.round(root.plugin ? root.plugin.s(12) : 12)
                         font.bold: root.currentHotkey !== "" || root.recording
-                        color: root.recording && root.plugin ? root.plugin.theme.blue : (root.plugin ? root.plugin.theme.text : "transparent")
+                        color: root.plugin ? (root.recording ? root.plugin.theme.crust : root.plugin.theme.text) : "transparent"
                     }
 
                     MouseArea {

@@ -23,13 +23,8 @@ ColumnLayout {
     }
 
     Keys.onEscapePressed: cancelled()
-    Keys.onReturnPressed: confirmSelection()
-    Keys.onEnterPressed: confirmSelection()
-
-    function confirmSelection() {
-        if (cancelButton.activeFocus) cancelled();
-        else applyButton.clicked();
-    }
+    Keys.onReturnPressed: applyButton.clicked()
+    Keys.onEnterPressed: applyButton.clicked()
 
     component LanguageColumn: ColumnLayout {
         id: column
@@ -64,7 +59,7 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: 5 * picker.rowHeight + 2 * picker.listInset
             radius: Math.max(4, picker.plugin.theme.borderRadius - 3)
-            color: Qt.alpha(picker.plugin.theme.surface0, 0.65)
+            color: picker.plugin.theme.surface0
 
             ListView {
                 id: choices
@@ -98,10 +93,8 @@ ColumnLayout {
                     }
                     background: Rectangle {
                         radius: Math.max(4, picker.plugin.theme.borderRadius - 5)
-                        color: option.selected ? Qt.alpha(picker.plugin.theme.blue, 0.2)
-                            : option.hovered ? Qt.alpha(picker.plugin.theme.text, 0.08) : "transparent"
-                        border.width: choices.activeFocus && option.selected ? 1 : 0
-                        border.color: picker.plugin.theme.blue
+                        color: option.selected ? picker.plugin.theme.blue
+                            : option.hovered ? picker.plugin.theme.surface1 : picker.plugin.theme.surface0
                     }
                     contentItem: PluginText {
                         leftPadding: Math.round(picker.plugin.s(9))
@@ -109,7 +102,7 @@ ColumnLayout {
                         textFormat: Text.PlainText
                         font.pixelSize: Math.round(picker.plugin.s(12))
                         font.weight: option.selected ? Font.DemiBold : Font.Normal
-                        color: option.selected ? picker.plugin.theme.blue : picker.plugin.theme.text
+                        color: option.selected ? picker.plugin.theme.crust : picker.plugin.theme.text
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                     }
@@ -145,14 +138,14 @@ ColumnLayout {
         OverlayButton {
             id: cancelButton
             plugin: picker.plugin
-            accent: picker.plugin.theme.subtext1
             text: picker.plugin.t("cancel", "Cancel")
             onClicked: picker.cancelled()
         }
         OverlayButton {
             id: applyButton
             plugin: picker.plugin
-            primary: true
+            accentColor: picker.plugin.theme.blue
+            textColor: picker.plugin.theme.crust
             text: picker.plugin.t("apply", "Apply")
             KeyNavigation.tab: from.list
             onClicked: picker.accepted(from.codes[from.list.currentIndex], to.codes[to.list.currentIndex])

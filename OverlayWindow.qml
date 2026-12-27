@@ -12,13 +12,6 @@ PluginWindow {
     readonly property int edgeMargin: plugin ? Math.round(plugin.s(isTop ? 58 : 76)) : 76
     readonly property int cardWidth: Math.min(screen ? screen.width - 48 : 640, plugin ? Math.round(plugin.s(560)) : 560)
     readonly property bool picking: m ? m.choosingLanguages : false
-    readonly property color accentColor: {
-        if (!plugin || !m) return "transparent";
-        if (m.status === "error") return plugin.theme.red;
-        if (m.status === "loading") return plugin.theme.yellow;
-        if (m.cacheHit && m.status === "ok") return plugin.theme.green;
-        return plugin.theme.blue;
-    }
 
     layer: "overlay"
     keyboardFocus: false
@@ -48,9 +41,8 @@ PluginWindow {
             id: card
             width: root.cardWidth
             implicitHeight: layout.implicitHeight + Math.round(root.plugin ? root.plugin.s(24) : 24)
-            baseColor: Qt.alpha(root.plugin.theme.base, 0.95)
-            border.width: 1
-            border.color: Qt.alpha(root.accentColor, 0.45)
+            baseColor: root.plugin.theme.base
+            color: baseColor
 
             HoverHandler {
                 onHoveredChanged: if (root.m) root.m.setHovered(hovered)
@@ -74,12 +66,12 @@ PluginWindow {
                         id: languageButton
                         Layout.alignment: Qt.AlignTop
                         plugin: root.plugin
-                        compact: true
-                        accent: root.m && root.m.copiedFlash ? root.plugin.theme.green : root.accentColor
+                        horizontalPadding: Math.round(root.plugin.s(9))
+                        icon: root.picking ? "󰅃" : "󰅀"
                         text: {
                             if (!root.m) return "";
                             if (root.m.copiedFlash) return root.plugin.t("copied", "Copied");
-                            return root.m.badgeText + (root.picking ? "  ▴" : "  ▾");
+                            return root.m.badgeText;
                         }
                         Accessible.name: root.plugin.t("choose_languages", "Choose languages") + " " + text
                         onClicked: if (root.m) root.m.setChoosingLanguages(!root.picking)
@@ -87,16 +79,25 @@ PluginWindow {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
+                        Layout.alignment: Qt.AlignTop
+                        // Align the first visible line independently of the hint and result height.
+                        Layout.topMargin: Math.max(0, Math.round((languageButton.implicitHeight
+                            - (sourceLabel.visible ? sourceLabel.implicitHeight : bodyMetrics.height)) / 2))
                         spacing: Math.round(root.plugin.s(2))
 
+                        FontMetrics {
+                            id: bodyMetrics
+                            font: translatedLabel.font
+                        }
+
                         PluginText {
+                            id: sourceLabel
                             Layout.fillWidth: true
                             visible: root.m && root.m.sourceText !== ""
                             textFormat: Text.PlainText
                             text: root.m ? root.m.displayText(root.m.sourceText.slice(0, 240).replace(/\s+/g, " ")) : ""
                             font.pixelSize: Math.round(root.plugin.s(11))
-                            color: Qt.alpha(root.plugin.theme.subtext0, 0.85)
+                            color: root.plugin.theme.subtext0
                             elide: Text.ElideRight
                             maximumLineCount: 1
                         }
@@ -158,7 +159,7 @@ PluginWindow {
                             }
                             wrapMode: Text.Wrap
                             font.pixelSize: Math.round(root.plugin.s(11))
-                            color: root.accentColor
+                            color: root.plugin.theme.subtext0
                         }
                     }
 
@@ -277,9 +278,7 @@ PluginWindow {
                     implicitHeight: Math.max(Math.round(root.plugin.s(36)), Math.min(
                         Math.round(root.plugin.s(112)), phraseInput.contentHeight + Math.round(root.plugin.s(16))))
                     radius: Math.max(6, root.plugin.theme.borderRadius - 2)
-                    color: Qt.alpha(root.plugin.theme.surface0, 0.85)
-                    border.width: 1
-                    border.color: phraseInput.activeFocus ? Qt.alpha(root.plugin.theme.blue, 0.8) : Qt.alpha(root.plugin.theme.surface2, 0.5)
+                    color: root.plugin.theme.surface0
 
                     Flickable {
                         id: editorScroll

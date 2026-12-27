@@ -175,6 +175,86 @@ TestCase {
         request.reply(200, "", data);
     }
 
+    function test_wrappedLines_data() {
+        return [
+            {
+                tag: "wrapped PDF sentence",
+                text: "The old bridge was closed for repairs because the\nwood had begun to rot in the winter rain."
+            },
+            { tag: "200 short lines", text: "line\n".repeat(199) + "line" }
+        ];
+    }
+
+    function test_wrappedLines(data) {
+        const expected = data.text.replace(/\n/g, " ");
+        main.translateText(data.text);
+        const request = nextRequest();
+        compare(request.input, expected);
+        succeed(request, "Translated");
+        compare(main.status, "ok");
+        compare(api.requests.length, 0);
+    }
+
+    function test_wrapsBetweenParagraphs() {
+        const original = "First  \r\n  line.\r\n\r\nSecond\nline.\n\n\nThird.";
+        const expected = "First line.\n\nSecond line.\n\n\nThird.";
+        const translated = "Première ligne.\n\nDeuxième ligne.\n\n\nTroisième.";
+        main.translateText(original, "en", "fr");
+        const request = nextRequest();
+        compare(request.input, expected);
+        succeed(request, translated);
+        compare(main.translatedText, translated);
+        compare(main.status, "ok");
+
+        main.translateText(original, "en", "fr");
+        verify(main.cacheHit);
+        compare(main.translatedText, translated);
+        compare(api.requests.length, 0);
+        main.translateText(original.replace("\r\n\r\n", "\r\n"), "en", "fr");
+        verify(!main.cacheHit);
+        compare(nextRequest().input, expected.replace("\n\n", " "));
+    }
+
+    function test_blankLinesAndUnicodeBreaks() {
+        main.translateText(" \tFirst\u2028 line.\u2029Next.\r\n \t \r\n  Final\rline.\n ");
+        const request = nextRequest();
+        compare(request.input, "First line.\n\nNext.\n\n  Final line.");
+        succeed(request, request.input);
+        compare(main.status, "ok");
+        compare(api.requests.length, 0);
+    }
+
+    function test_packsParagraphsWithinProviderLimit_data() {
+        // With the two line feeds, the first pair fills the exact request budget.
+        return [
+            { tag: "Google 6000 encoded characters", length: 333, fallback: false },
+            { tag: "MyMemory 500 UTF-8 bytes", length: 83, fallback: true }
+        ];
+    }
+
+    function test_packsParagraphsWithinProviderLimit(data) {
+        const pair = "日".repeat(data.length) + "\n\n" + "月".repeat(data.length);
+        const original = pair + "\n\n終";
+        main.translateText(original, "ja", "en");
+        if (data.fallback) {
+            const google = nextRequest();
+            compare(google.input, original);
+            google.reply(429, "", null);
+        }
+        const first = nextRequest();
+        compare(first.myMemory, data.fallback);
+        compare(first.input, pair);
+        succeed(first, "Sun\n\nMoon");
+        const last = nextRequest();
+        compare(last.myMemory, data.fallback);
+        compare(last.input, "終");
+        succeed(last, "End");
+        compare(main.status, "ok");
+        compare(main.translatedText, "Sun\n\nMoon\n\nEnd");
+        compare(main.completedLength, main.sourceText.length);
+        compare(api.requests.length, 0);
+    }
+
     function test_longInput_data() {
         return [
             { tag: "character limit", text: "a".repeat(2000) + "z" },
@@ -227,19 +307,16 @@ TestCase {
         second.reply(429, "", null);
         const fallback = nextRequest();
         verify(!fallback.myMemory);
-        compare(fallback.input, tail);
-        succeed(fallback, "suite");
-        const last = nextRequest();
-        verify(!last.myMemory);
-        compare(last.input, "End.");
-        succeed(last, "Fin.");
+        compare(fallback.input, tail + "\n\n  End.");
+        succeed(fallback, "suite\n\n  Fin.");
         compare(main.translatedText, "Une phrase.  suite\n\n  Fin.");
         compare(main.completedLength, main.sourceText.length);
         compare(main.status, "ok");
+        compare(api.requests.length, 0);
     }
 
     function test_permissionRevokedDuringTranslation() {
-        main.translateText("First\nSecond\nThird");
+        main.translateText("a".repeat(2000) + "\n\n" + "b".repeat(2000) + "\n\nThird");
         succeed(nextRequest(), "Un");
         const second = nextRequest();
         api.allowNetwork = false;
@@ -251,27 +328,33 @@ TestCase {
         compare(api.requests.length, 0);
     }
 
-    function test_retryResumesAtFailedParagraph() {
+    function test_retryResumesAtFailedBatch() {
+        // A few words of the next paragraph fit, but it should be kept whole.
+        const firstBatch = "a".repeat(970) + "\n\n" + "b".repeat(980);
+        const secondBatch = "More text. ".repeat(12).trim() + "\n\nEnd.";
         api.ipc.clipboard();
-        api.reads.shift()(0, "One\n\nTwo");
+        api.reads.shift()(0, firstBatch + "\n\n" + secondBatch);
         const first = nextRequest();
-        compare(first.input, "One");
-        succeed(first, "Un");
+        compare(first.input, firstBatch);
+        succeed(first, "Un\n\nDeux");
         for (let i = 0; i < 2; i++) {
             const request = nextRequest();
-            compare(request.input, "Two");
+            compare(request.input, secondBatch);
             request.reply(0, "", null);
         }
         compare(main.status, "error");
+        compare(main.translatedText, "Un\n\nDeux");
+        compare(main.completedLength, firstBatch.length);
         verify(main.canRetry);
         main.retryTranslation();
         verify(!main.canRetry);
         const retry = nextRequest();
-        compare(retry.input, "Two");
-        succeed(retry, "Deux");
+        compare(retry.input, secondBatch);
+        succeed(retry, "Suite.\n\nFin.");
         tryCompare(main, "status", "ok");
-        compare(main.translatedText, "Un\n\nDeux");
+        compare(main.translatedText, "Un\n\nDeux\n\nSuite.\n\nFin.");
         verify(!main.canRetry);
+        compare(api.requests.length, 0);
         compare(api.reads.length, 0);
     }
 
