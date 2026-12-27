@@ -11,7 +11,7 @@ SettingsPage {
     property string pendingCombo: ""
     property bool busy: false
 
-    readonly property string ipcCmd: "serpantinum plugin ipc honey.live-translate toggle"
+    readonly property string ipcCmd: "serpantinum plugin ipc mrquster.live-translate toggle"
     readonly property string currentHotkey: plugin ? String(plugin.setting("hotkey", "")) : ""
 
     function keyNameFor(event) {

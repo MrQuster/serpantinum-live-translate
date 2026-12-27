@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-PLUGIN_ID = "honey.live-translate"
+PLUGIN_ID = "mrquster.live-translate"
 IPC_CMD = f"serpantinum plugin ipc {PLUGIN_ID} toggle"
 MARKER = PLUGIN_ID
 MOD_ORDER = ["SUPER", "CTRL", "ALT", "SHIFT"]

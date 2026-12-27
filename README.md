@@ -15,7 +15,7 @@ Translate highlighted text, the clipboard, or a typed phrase in a native [Serpan
 ## Install
 
 ```sh
-serpantinum plugin install honey.live-translate
+serpantinum plugin install mrquster.live-translate
 ```
 
 Or directly from GitHub:
@@ -30,29 +30,29 @@ Requires `wl-clipboard` (`wl-paste` / `wl-copy`) for reading the selection/clipb
 
 ```sh
 # Toggle overlay: translate selection/clipboard, or close if open
-serpantinum plugin ipc honey.live-translate toggle
+serpantinum plugin ipc mrquster.live-translate toggle
 
 # Translate text directly
-serpantinum plugin ipc honey.live-translate translate "Hello world"
+serpantinum plugin ipc mrquster.live-translate translate "Hello world"
 
 # Translate strictly from clipboard
-serpantinum plugin ipc honey.live-translate clipboard
+serpantinum plugin ipc mrquster.live-translate clipboard
 
 # Open inline input / close / swap languages / inspect state
-serpantinum plugin ipc honey.live-translate open
-serpantinum plugin ipc honey.live-translate close
-serpantinum plugin ipc honey.live-translate swap
-serpantinum plugin ipc honey.live-translate status
+serpantinum plugin ipc mrquster.live-translate open
+serpantinum plugin ipc mrquster.live-translate close
+serpantinum plugin ipc mrquster.live-translate swap
+serpantinum plugin ipc mrquster.live-translate status
 ```
 
 Example Hyprland bind (`keybinds.conf`):
 
 ```ini
-bind = SUPER, T, exec, serpantinum plugin ipc honey.live-translate toggle
+bind = SUPER, T, exec, serpantinum plugin ipc mrquster.live-translate toggle
 ```
 
 ## Permissions
 
 - **Network (`network`)**: Sends the text to be translated to `translate.googleapis.com` (and `api.mymemory.translated.net` as fallback).
 - **Clipboard (`clipboard`)**: Copies the translated text when clicking the copy button.
-- **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) to read the current selection or clipboard on demand, and runs `rebind.py` only when you change the hotkey in Settings (updates the Hyprland keybind line marked with `honey.live-translate` and runs `hyprctl reload`).
+- **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) to read the current selection or clipboard on demand, and runs `rebind.py` only when you change the hotkey in Settings (updates the Hyprland keybind line marked with `mrquster.live-translate` and runs `hyprctl reload`).
