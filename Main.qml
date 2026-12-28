@@ -78,7 +78,7 @@ PluginMain {
             return false;
         }
         const started = plugin.exec(["python3", "-I", "-B", plugin.path + "/ocr.py",
-            settingStr("ocrLang", "auto")], (code, output) => {
+            settingStr("ocrLang", "auto"), settingStr("sourceLang", "auto")], (code, output) => {
                 capturing = false;
                 if (serial !== _seq || !plugin || !plugin.permissions.has("exec")) return;
                 let payload;

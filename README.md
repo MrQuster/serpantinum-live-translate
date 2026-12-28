@@ -12,11 +12,11 @@ Translate a screen region, pasted or typed text in a native [Serpantinum](https:
 
 ![Live Translate Overlay](preview.png)
 
-## Using the overlay in Live Translate 1.2.0
+## Using the overlay in Live Translate 1.2.1
 
 - Open from the menu or shortcut and type or paste your text. **Auto-paste clipboard text** is off by default, including when upgrading. Enabling it reads the regular clipboard into the editor. It waits for **Enter** before sending. The explicit `clipboard` command still translates immediately.
 - Click outside the card to dismiss it. The first outside press is consumed. Escape works when the editor or language picker has keyboard focus. Reopening during the exit animation cancels the close.
-- Choose **Select area** in the menu or use the screen icon in an empty editor. Drag a rectangle and check the recognized text before pressing **Enter**. Escape cancels selection. Recognition runs locally using Python 3, slurp, grim and Tesseract with installed language data. The compositor must support region selection and capture. No screenshot is saved to disk or copied to the clipboard.
+- Choose **Select area** in the menu or use the screen icon in an empty editor. Drag a rectangle and check the recognized text before pressing **Enter**. Escape cancels selection without opening an error card. With OCR language set to Auto, a specific source language takes priority. Choose an explicit OCR language to override it. With both options on Auto, recognition uses the available English, Russian, Ukrainian and German data together. Recognition runs locally using Python 3, slurp, grim and Tesseract with installed language data. The compositor must support region selection and capture. No screenshot is saved to disk or copied to the clipboard.
 - Dynamic Island 0.2 can request a translation in its own panel. Text is only submitted when you choose Translate. The same language defaults, network permissions and fallback apply.
 
 

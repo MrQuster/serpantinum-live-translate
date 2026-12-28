@@ -55,7 +55,7 @@
   "ocr_slurp": "Install slurp to select an area",
   "ocr_grim": "Install grim to capture an area",
   "ocr_tesseract": "Install Tesseract OCR",
-  "ocr_language": "Install the selected Tesseract language data or choose Auto",
+  "ocr_language": "Install the selected Tesseract language data or change the OCR language",
   "ocr_capture": "Cannot capture this screen. Check Wayland screen capture support.",
   "ocr_timeout": "Capture timed out. Try again.",
   "ocr_empty": "No text found. Try a clearer region.",

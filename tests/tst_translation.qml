@@ -18,6 +18,8 @@ TestCase {
             property string provider: "google"
             property var requests: []
             property var reads: []
+            property var lastCommand: []
+            property string source: "auto"
             property var permissions: ({
                 has: p => (p !== "clipboard" || allowClipboard) && (p !== "exec" || allowExec)
                        && (p !== "network" || allowNetwork)
@@ -34,13 +36,14 @@ TestCase {
             function registerIpc(obj) { ipc = obj; }
             function unregisterIpc(obj) { ipc = null; }
             function setting(key, fallback) {
+                if (key === "sourceLang") return source;
                 if (key === "autoPaste") return autoPaste;
                 if (key === "displaySec") return 0;
                 if (key === "provider") return provider;
                 return fallback;
             }
             function t(key, fallback) { return key; }
-            function exec(cmd, cb) { reads.push(cb); }
+            function exec(cmd, cb) { lastCommand = cmd; reads.push(cb); }
             function fetch(url, opts, cb) {
                 requests.push({ url: url, reply: cb });
                 return true;
@@ -49,6 +52,7 @@ TestCase {
     }
 
     function init() {
+        api.source = "auto";
         api.autoPaste = false;
         api.allowClipboard = true;
         api.allowExec = true;
@@ -138,6 +142,16 @@ TestCase {
         compare(api.requests.length, 0);
         api.ipc.open();
         compareEmpty();
+    }
+
+    function test_cancelOcrSilently() {
+        api.source = "de";
+        api.ipc.ocr();
+        compare(api.lastCommand.slice(-2), ["auto", "de"]);
+        api.reads.shift()(0, JSON.stringify({error: "cancel"}));
+        verify(!main.capturing && !main.editing);
+        compare(main.errorText, "");
+        compare(api.requests.length, 0);
     }
 
     function test_islandAndOcr() {
