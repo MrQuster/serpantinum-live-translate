@@ -32,6 +32,68 @@ PluginMain {
     readonly property bool canRetry: status === "error" && _job !== null
     property bool choosingLanguages: false
     property bool clipboardEmpty: false
+    property bool capturing: false
+    property bool closing: false
+    Timer {
+        id: closeTimer
+        interval: 165
+        onTriggered: if (root.plugin && root.closing) root.plugin.windows.close("overlay")
+    }
+    property int islandTicket: 0
+    signal loadEditor(string content)
+    function manual() {
+        resetTranslation();
+        openOverlay(true);
+        loadEditor("");
+    }
+    function launch() {
+        if (settingBool("autoPaste", false)) translateFromClipboard(true);
+        else manual();
+    }
+    function ocrError(key) {
+        resetTranslation();
+        status = "error";
+        errorText = plugin.t("ocr_" + key);
+        openOverlay(true);
+    }
+    function capture() {
+        if (capturing || !plugin) return false;
+        if (!plugin.permissions.has("exec")) { ocrError("permission"); return false; }
+        closeOverlay();
+        capturing = true;
+        if (!closing) return startCapture(_seq);
+        captureDelay.serial = _seq;
+        captureDelay.restart();
+        return true;
+    }
+    Timer {
+        id: captureDelay
+        property int serial: 0
+        interval: closeTimer.interval + 40
+        onTriggered: root.startCapture(serial)
+    }
+    function startCapture(serial) {
+        if (serial !== _seq || !plugin || !plugin.permissions.has("exec")) {
+            capturing = false;
+            return false;
+        }
+        const started = plugin.exec(["python3", "-I", "-B", plugin.path + "/ocr.py",
+            settingStr("ocrLang", "auto")], (code, output) => {
+                capturing = false;
+                if (serial !== _seq || !plugin || !plugin.permissions.has("exec")) return;
+                let payload;
+                try { payload = JSON.parse(output); } catch (_) {}
+                if (code !== 0 || !payload) { ocrError(code === -1 ? "python" : "recognize"); return; }
+                if (payload.error === "cancel") return;
+                if (!payload.text) { ocrError(payload.error || "empty"); return; }
+                resetTranslation();
+                sourceText = payload.text;
+                openOverlay(true);
+                loadEditor(sourceText);
+            });
+        if (started === false) { capturing = false; ocrError("permission"); return false; }
+        return true;
+    }
     property bool editing: false
     property bool hovered: false
     property bool copiedFlash: false
@@ -46,7 +108,10 @@ PluginMain {
     }
 
     onIsOpenChanged: {
-        if (!isOpen && status === "loading") resetTranslation();
+        if (isOpen) return;
+        if (closing) finishClose();
+        else if (status === "loading") resetTranslation();
+        closing = false;
     }
 
     function defaultTargetLang() {
@@ -103,7 +168,7 @@ PluginMain {
 
     function scheduleHide() {
         hideTimer.stop();
-        if (hovered || editing || choosingLanguages || status === "loading" || canRetry) return;
+        if (closing || islandTicket || hovered || editing || choosingLanguages || status === "loading" || canRetry) return;
         const sec = Number(plugin ? plugin.setting("displaySec", 10) : 10);
         if (!isFinite(sec) || sec <= 0) return;
         hideTimer.interval = Math.max(2000, Math.round(sec * 1000));
@@ -112,6 +177,8 @@ PluginMain {
 
     function openOverlay(focusInput) {
         if (!plugin) return;
+        closeTimer.stop();
+        closing = false;
         editing = focusInput === true;
         if (editing) hideTimer.stop();
         plugin.windows.open("overlay");
@@ -119,13 +186,28 @@ PluginMain {
     }
 
     function closeOverlay() {
-        choosingLanguages = false;
-        if (_job) resetTranslation();
-        else ++_seq; // Discard pending clipboard reads even when the window is hidden.
+        if (closing) return;
+        // Invalidate pending reads and translations immediately. Keep the
+        // visible layout intact until the exit animation has completed.
+        ++_seq;
         hideTimer.stop();
-        editing = false;
         hovered = false;
-        if (plugin) plugin.windows.close("overlay");
+        if (isOpen) {
+            closing = true;
+            closeTimer.restart();
+        } else {
+            finishClose();
+            if (plugin) plugin.windows.close("overlay");
+        }
+    }
+
+    function finishClose() {
+        choosingLanguages = false;
+        editing = false;
+        // closeOverlay already advanced the request counter. Do not cancel
+        // a new capture or paste that started during the exit animation.
+        if (_job || status === "loading") clearTranslation(false);
+        else if (status === "idle") sourceText = "";
     }
 
     function setHovered(flag) {
@@ -260,7 +342,12 @@ PluginMain {
 
     function resetTranslation(keepEditor) {
         ++_seq;
+        clearTranslation(keepEditor);
+    }
+
+    function clearTranslation(keepEditor) {
         _job = null;
+        islandTicket = 0;
         completedLength = 0;
         copiedTimer.stop();
         copiedFlash = false;
@@ -277,7 +364,7 @@ PluginMain {
         if (!keepEditor) editing = false;
     }
 
-    function translateText(raw, sourceOverride, targetOverride) {
+    function translateText(raw, sourceOverride, targetOverride, inline) {
         if (!plugin) return;
         resetTranslation();
         sourceText = Translation.normalize(raw);
@@ -292,7 +379,8 @@ PluginMain {
         const key = JSON.stringify([preferred, activeSourceLang, targetLang, sourceText]);
         status = "loading";
         hideTimer.stop();
-        openOverlay(false);
+        if (inline) islandTicket = _seq;
+        else openOverlay(false);
 
         if (!checkNetwork()) return;
         const cached = cacheGet(key);
@@ -362,14 +450,12 @@ PluginMain {
         requestChunk(_job.preferred, false);
     }
 
-    function _readClipboard(primary, cb) {
+    function _readClipboard(cb) {
         if (!plugin || !plugin.permissions.has("clipboard") || !plugin.permissions.has("exec")) {
             cb("", !plugin || !plugin.permissions.has("clipboard") ? "no_clipboard" : "no_exec");
             return;
         }
-        const cmd = primary
-            ? ["wl-paste", "--primary", "--no-newline", "--type", "text"]
-            : ["wl-paste", "--no-newline", "--type", "text"];
+        const cmd = ["wl-paste", "--no-newline", "--type", "text"];
         const started = plugin.exec(cmd, (code, out) => {
             // Serpantinum reports -1 when it cannot start the command.
             if (code === -1 || code === 127) {
@@ -377,41 +463,41 @@ PluginMain {
                 return;
             }
             const full = code === 0 ? String(out || "").trim() : "";
-            cb(isSkippable(full) ? "" : full, "");
+            cb(full, "");
         });
         if (started === false) cb("", "no_exec");
     }
 
-    function translateFromClipboard(onlyClipboard) {
+    function translateFromClipboard(preview) {
         if (!plugin) return;
         hideTimer.stop();
         const mySeq = ++_seq;
-        function read(primary) {
-            _readClipboard(primary, (text, err) => {
-                if (mySeq !== _seq) return;
-                if (err) {
-                    resetTranslation();
-                    status = "error";
-                    if (err === "no_exec") {
-                        errorText = plugin.t("perm_exec_missing", "Enable Run commands permission to read the clipboard");
-                    } else if (err === "no_wl_paste") {
-                        errorText = plugin.t("wl_paste_missing", "Cannot start wl-paste. Install wl-clipboard to read the clipboard.");
-                    } else {
-                        errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
-                    }
-                    openOverlay(true);
-                } else if (primary && !text) {
-                    read(false);
-                } else if (!text) {
-                    resetTranslation();
-                    clipboardEmpty = true;
-                    openOverlay(true);
+        _readClipboard((text, err) => {
+            if (mySeq !== _seq) return;
+            if (err) {
+                resetTranslation();
+                status = "error";
+                if (err === "no_exec") {
+                    errorText = plugin.t("perm_exec_missing", "Enable Run commands permission to read the clipboard");
+                } else if (err === "no_wl_paste") {
+                    errorText = plugin.t("wl_paste_missing", "Cannot start wl-paste. Install wl-clipboard to read the clipboard.");
                 } else {
-                    translateText(text);
+                    errorText = plugin.t("perm_clipboard_missing", "Enable Clipboard permission to read copied text");
                 }
-            });
-        }
-        read(!onlyClipboard && settingBool("usePrimary", true));
+                openOverlay(true);
+            } else if (!text || (!preview && isSkippable(text))) {
+                resetTranslation();
+                clipboardEmpty = true;
+                openOverlay(true);
+            } else if (preview) {
+                resetTranslation();
+                sourceText = text;
+                openOverlay(true);
+                loadEditor(text);
+            } else {
+                translateText(text);
+            }
+        });
     }
 
     TextEdit {
@@ -439,26 +525,33 @@ PluginMain {
 
         function translate(text) {
             if (String(text || "").trim()) root.translateText(text);
-            else root.translateFromClipboard(false);
+            else root.launch();
             return "ok";
         }
 
+        function ocr() { return root.capture() ? "ok" : "busy"; }
+        function islandTranslate(text) {
+            if (root.isOpen || root.capturing || root.status === "loading" || typeof text !== "string"
+                    || !text.trim() || text.length > 32000) return 0;
+            root.translateText(text, undefined, undefined, true);
+            return root.islandTicket;
+        }
         function clipboard() {
-            root.translateFromClipboard(true);
+            root.translateFromClipboard(false);
             return "ok";
         }
 
         function toggle() {
-            if (root.isOpen) {
+            if (root.isOpen && !root.closing) {
                 root.closeOverlay();
                 return "closed";
             }
-            root.translateFromClipboard(false);
+            root.launch();
             return "opened";
         }
 
         function open() {
-            root.translateText("");
+            root.manual();
             return "ok";
         }
 

@@ -1,7 +1,10 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Wayland
+import qs as Shell
 import qs.sdk
 
 PluginWindow {
@@ -13,29 +16,57 @@ PluginWindow {
     readonly property int cardWidth: Math.min(screen ? screen.width - 48 : 640, plugin ? Math.round(plugin.s(560)) : 560)
     readonly property bool picking: m ? m.choosingLanguages : false
 
+    property bool mounted: false
+    readonly property bool closing: !m || m.closing
     layer: "overlay"
-    keyboardFocus: false
-    WlrLayershell.keyboardFocus: m && (m.editing || picking) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    exclusiveZone: 0
-    implicitWidth: cardWidth
-    implicitHeight: Math.max(Math.round(plugin ? plugin.s(64) : 64), card.implicitHeight)
-
-    anchors {
-        top: root.isTop
-        bottom: !root.isTop
-    }
-    margins {
-        top: root.isTop ? root.edgeMargin : 0
-        bottom: !root.isTop ? root.edgeMargin : 0
-    }
-
-    Item {
-        anchors.fill: parent
-        opacity: 1
-
-        Behavior on opacity {
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+    exclusionMode: ExclusionMode.Ignore
+    anchors { top: true; bottom: true; left: true; right: true }
+    WlrLayershell.keyboardFocus: !closing && (m.editing || picking) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    mask: closing ? noInput : null
+    Region { id: noInput; width: 0; height: 0 }
+    Shortcut { sequence: "Escape"; enabled: !root.closing; onActivated: root.m.closeOverlay() }
+    // The first press outside dismisses the overlay, even on another monitor.
+    Variants {
+        model: root.closing ? [] : Quickshell.screens.filter(screen => screen !== root.screen)
+        delegate: PluginWindow {
+            required property var modelData
+            screen: modelData
+            plugin: root.plugin
+            layer: "overlay"
+            exclusionMode: ExclusionMode.Ignore
+            anchors { top: true; bottom: true; left: true; right: true }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onPressed: if (!root.closing) root.m.closeOverlay()
+            }
         }
+    }
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onPressed: mouse => {
+            if (!root.closing && !card.contains(mapToItem(card, mouse.x, mouse.y)))
+                root.m.closeOverlay();
+        }
+    }
+    Item {
+        id: entrance
+        property real phase: root.mounted && !root.closing ? 1 : 0
+        Behavior on phase {
+            NumberAnimation {
+                duration: root.closing ? 135 : 195
+                easing.type: root.closing ? Easing.InCubic : Easing.OutCubic
+            }
+        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: root.cardWidth
+        height: card.implicitHeight
+        y: (root.isTop ? root.edgeMargin : parent.height - height - root.edgeMargin)
+           + (root.isTop ? -1 : 1) * root.plugin.s(14) * (1 - phase)
+        opacity: phase
+        scale: 0.97 + 0.03 * phase
+        transformOrigin: root.isTop ? Item.Top : Item.Bottom
 
         PluginCard {
             id: card
@@ -93,7 +124,7 @@ PluginWindow {
                         PluginText {
                             id: sourceLabel
                             Layout.fillWidth: true
-                            visible: root.m && root.m.sourceText !== ""
+                            visible: root.m && root.m.sourceText !== "" && root.m.status !== "idle"
                             textFormat: Text.PlainText
                             text: root.m ? root.m.displayText(root.m.sourceText.slice(0, 240).replace(/\s+/g, " ")) : ""
                             font.pixelSize: Math.round(root.plugin.s(11))
@@ -205,6 +236,13 @@ PluginWindow {
                             }
 
                             PluginIconButton {
+                                id: captureButton
+                                icon: "󰹑"
+                                visible: !root.picking && !phraseInput.text.length && !root.m.canRetry && root.m.status !== "loading"
+                                Accessible.name: root.plugin.t("ocr")
+                                onClicked: root.m.capture()
+                            }
+                            PluginIconButton {
                                 id: editButton
                                 icon: "󰏫"
                                 textColor: root.m && root.m.editing ? root.plugin.theme.blue : root.plugin.theme.subtext1
@@ -242,10 +280,12 @@ PluginWindow {
                             Layout.minimumWidth: Math.ceil(Math.max(
                                 copyButton.visible ? hintMetrics.advanceWidth(copyButton.Accessible.name) : 0,
                                 swapButton.visible ? hintMetrics.advanceWidth(swapButton.Accessible.name) : 0,
+                                hintMetrics.advanceWidth(captureButton.Accessible.name),
                                 hintMetrics.advanceWidth(editButton.Accessible.name),
                                 hintMetrics.advanceWidth(closeButton.Accessible.name))) + 2
                             textFormat: Text.PlainText
                             text: {
+                                if (captureButton.visible && captureButton.isHoveredOrHighlighted) return captureButton.Accessible.name;
                                 if (copyButton.isHoveredOrHighlighted) return copyButton.Accessible.name;
                                 if (swapButton.isHoveredOrHighlighted) return swapButton.Accessible.name;
                                 if (editButton.isHoveredOrHighlighted) return editButton.Accessible.name;
@@ -350,6 +390,11 @@ PluginWindow {
     Connections {
         target: root.m
         ignoreUnknownSignals: true
+        function onLoadEditor(content) {
+            phraseInput.text = content;
+            phraseInput.selectAll();
+            phraseInput.forceActiveFocus();
+        }
         function onEditingChanged() {
             if (root.m && root.m.editing) root.startEditing();
         }
@@ -371,6 +416,9 @@ PluginWindow {
     }
 
     Component.onCompleted: {
+        const active = Shell.Compositor.focusedScreen();
+        if (active) root.screen = active;
+        Qt.callLater(() => root.mounted = true);
         if (root.m && root.m.editing) root.startEditing();
     }
 }

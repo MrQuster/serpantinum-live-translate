@@ -9,7 +9,9 @@ TestCase {
         id: main
         plugin: QtObject {
             id: api
+            property string path: "/fixture"
             property var ipc
+            property bool autoPaste: false
             property bool allowClipboard: true
             property bool allowExec: true
             property bool allowNetwork: true
@@ -20,12 +22,19 @@ TestCase {
                 has: p => (p !== "clipboard" || allowClipboard) && (p !== "exec" || allowExec)
                        && (p !== "network" || allowNetwork)
             })
-            property var windows: ({ open() {}, close() {}, isOpen() { return false; } })
+            property bool trackWindow: false
+            property bool shown: false
+            property var windows: ({
+                open() { if (api.trackWindow) api.shown = true; },
+                close() { api.shown = false; },
+                isOpen() { return api.shown; }
+            })
             property var log: ({ warn() {}, error() {} })
 
             function registerIpc(obj) { ipc = obj; }
             function unregisterIpc(obj) { ipc = null; }
             function setting(key, fallback) {
+                if (key === "autoPaste") return autoPaste;
                 if (key === "displaySec") return 0;
                 if (key === "provider") return provider;
                 return fallback;
@@ -40,6 +49,7 @@ TestCase {
     }
 
     function init() {
+        api.autoPaste = false;
         api.allowClipboard = true;
         api.allowExec = true;
         api.allowNetwork = true;
@@ -83,8 +93,7 @@ TestCase {
         compare(api.reads.length, 0);
         compare(main.errorText, "perm_clipboard_missing");
         api.allowClipboard = true;
-        api.ipc.toggle();
-        api.reads.shift()(1, "");
+        api.ipc.clipboard();
         api.reads.shift()(0, "/tmp/example.txt");
         compareEmpty();
         compare(api.requests.length, 0);
@@ -92,7 +101,7 @@ TestCase {
 
     function test_execPermissionMissing() {
         api.allowExec = false;
-        api.ipc.toggle();
+        api.ipc.clipboard();
         compare(main.status, "error");
         compare(main.errorText, "perm_exec_missing");
         verify(main.editing);
@@ -106,7 +115,7 @@ TestCase {
     }
 
     function test_wlPasteMissing() {
-        api.ipc.toggle();
+        api.ipc.clipboard();
         api.reads.shift()(-1, "");
         compare(main.status, "error");
         compare(main.errorText, "wl_paste_missing");
@@ -114,13 +123,38 @@ TestCase {
         compare(api.reads.length, 0);
         compare(api.requests.length, 0);
 
-        // A failed primary selection can still be followed by a normal clipboard read.
+    }
+
+    function test_manualUnlessEnabled() {
         api.ipc.toggle();
-        api.reads.shift()(1, "");
+        api.ipc.translate("");
+        compareEmpty();
+        compare(api.reads.length, 0);
+        api.autoPaste = true;
+        api.ipc.toggle();
         api.reads.shift()(0, "copied text");
         compare(main.sourceText, "copied text");
-        compare(main.errorText, "");
-        compare(api.requests.length, 1);
+        verify(main.editing);
+        compare(api.requests.length, 0);
+        api.ipc.open();
+        compareEmpty();
+    }
+
+    function test_islandAndOcr() {
+        const ticket = api.ipc.islandTranslate("abc");
+        verify(ticket > 0);
+        compare(api.ipc.islandTranslate("overlap"), 0);
+        succeed(nextRequest(), "xyz");
+        compare(main.translatedText,"xyz");
+        api.ipc.ocr();
+        api.reads.shift()(0, JSON.stringify({text:"Screen text"}));
+        verify(main.editing);
+        compare(main.sourceText, "Screen text");
+        compare(api.requests.length, 0);
+        api.ipc.ocr();
+        api.ipc.open();
+        api.reads.shift()(0, JSON.stringify({text:"stale"}));
+        compareEmpty();
     }
 
     function test_staleReplies() {
@@ -135,6 +169,34 @@ TestCase {
         api.reads.shift()(0, "late clipboard");
         compareEmpty();
         compare(api.requests.length, 1);
+    }
+
+    function test_animatedCloseAndQuickReopen() {
+        api.trackWindow = true;
+        try {
+            api.ipc.open();
+            verify(main.isOpen);
+            api.ipc.close();
+            verify(main.closing && main.editing);
+            api.ipc.toggle();
+            wait(230);
+            verify(main.isOpen && !main.closing && main.editing);
+            api.ipc.close();
+            tryVerify(() => !main.isOpen);
+            verify(!main.editing && !main.closing);
+        } finally {
+            api.trackWindow = api.shown = false;
+        }
+    }
+
+    function test_autopasteLinkIsOnlyADraft() {
+        api.autoPaste = true;
+        api.ipc.toggle();
+        api.reads.shift()(0, "https://example.org");
+        compare(main.sourceText, "https://example.org");
+        compare(api.requests.length, 0);
+        api.ipc.close();
+        compare(main.sourceText, "");
     }
 
     function test_closeCancelsPendingRequests() {

@@ -1,8 +1,8 @@
 # Live Translate Overlay
 
-Translate a selection, clipboard contents, or typed text in a native [Serpantinum](https://github.com/ilyamiro/serpantinum) overlay.
+Translate a screen region, pasted or typed text in a native [Serpantinum](https://github.com/ilyamiro/serpantinum) overlay.
 
-- Reads the Wayland primary selection first (configurable), falling back to the clipboard or an inline input box
+- Opens an empty editor by default. Paste manually with Ctrl+V or enable auto-paste in settings.
 - Uses Google Translate or MyMemory with automatic fallback and an in-memory cache of 32 completed translations
 - Shows a scrollable plain-text result and updates progress after each request
 - Keeps keyboard focus in your app until you edit text or choose languages
@@ -12,9 +12,15 @@ Translate a selection, clipboard contents, or typed text in a native [Serpantinu
 
 ![Live Translate Overlay](preview.png)
 
-## Using the overlay
+## Using the overlay in Live Translate 1.2.0
 
-- Click the language pair (for example, **EN → RU**) to choose both languages. **Apply** translates the original text again. When editing, it keeps the draft until you press **Enter**. New selections and clipboard translations use the defaults from Settings.
+- Open from the menu or shortcut and type or paste your text. **Auto-paste clipboard text** is off by default, including when upgrading. Enabling it reads the regular clipboard into the editor. It waits for **Enter** before sending. The explicit `clipboard` command still translates immediately.
+- Click outside the card to dismiss it. The first outside press is consumed. Escape works when the editor or language picker has keyboard focus. Reopening during the exit animation cancels the close.
+- Choose **Select area** in the menu or use the screen icon in an empty editor. Drag a rectangle and check the recognized text before pressing **Enter**. Escape cancels selection. Recognition runs locally using Python 3, slurp, grim and Tesseract with installed language data. The compositor must support region selection and capture. No screenshot is saved to disk or copied to the clipboard.
+- Dynamic Island 0.2 can request a translation in its own panel. Text is only submitted when you choose Translate. The same language defaults, network permissions and fallback apply.
+
+
+- Click the language pair (for example, **EN → RU**) to choose both languages. **Apply** translates the original text again. When editing, it keeps the draft until you press **Enter**. New drafts and clipboard translations use the defaults from Settings.
 - Click the pencil to edit or paste text. **Shift+Enter** inserts a line break. Press it twice to start a new paragraph. **Enter** translates. The swap button translates the result back into the original language.
 - If both services fail, **Retry** resumes at the first unfinished part. The overlay stays open until you retry, close it, or start another translation. Closing the overlay stops further requests.
 - Hover to pause auto-hide. Once translation is complete, the copy button copies all paragraphs.
@@ -25,6 +31,8 @@ Google requests allow up to 2,000 characters and a URL-encoded query of 6,000 ch
 
 ## Install
 
+The marketplace installs the latest approved version. The GitHub command installs directly from this repository.
+
 ```sh
 serpantinum plugin install mrquster.live-translate
 ```
@@ -32,17 +40,20 @@ serpantinum plugin install mrquster.live-translate
 Or directly from GitHub:
 
 ```sh
-serpantinum plugin install MrQuster/serpantinum-live-translate
+serpantinum plugin install MrQuster/serpantinum-live-translate@main
 ```
 
-- Install `wl-clipboard` (`wl-paste` / `wl-copy`) to read the selection or clipboard and copy translations.
+- Install `wl-clipboard` (`wl-paste` / `wl-copy`) for automatic clipboard access and copy translations.
 - Setting or clearing a Hyprland hotkey from the plugin settings requires `python3` (standard library only).
 
 ## Commands
 
 ```sh
-# Toggle overlay: translate selection/clipboard, or close if open
+# Open the editor with the configured paste behavior, or close it
 serpantinum plugin ipc mrquster.live-translate toggle
+
+# Select a screen area and review the recognized text
+serpantinum plugin ipc mrquster.live-translate ocr
 
 # Translate text directly
 serpantinum plugin ipc mrquster.live-translate translate "Hello world"
@@ -80,8 +91,8 @@ Before each change, the helper saves a backup next to the resolved config file w
 ## Permissions
 
 - **Network (`network`)** sends text to the selected service (`translate.googleapis.com` or `api.mymemory.translated.net`). If a request fails, the other service may receive that part and the remaining text.
-- **Clipboard (`clipboard`)**: Required both to read the selection/clipboard (via `wl-paste`) and to copy the translated text or IPC command.
-- **Run commands (`exec`)**: Runs `wl-paste --no-newline --type text` (and `--primary` when enabled) only when both `clipboard` and `exec` permissions are enabled, and runs `rebind.py` only when you explicitly change or clear the hotkey in Settings.
+- **Clipboard (`clipboard`)** allows the plugin to read clipboard text when explicitly requested or when auto-paste is enabled. It also allows copying the result or IPC command.
+- **Run commands (`exec`)** enables `wl-paste` with clipboard permission, OCR on request and the Hyprland hotkey helper in Settings.
 
 ## Tests
 

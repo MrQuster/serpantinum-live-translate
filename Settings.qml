@@ -362,11 +362,23 @@ SettingsPage {
         Layout.fillWidth: true
         PluginText {
             Layout.fillWidth: true
-            text: root.plugin ? root.plugin.t("set_primary", "Prefer highlighted selection") : "Prefer highlighted selection"
+            text: root.plugin.t("autoPaste")
+            wrapMode: Text.Wrap
         }
-        PluginSwitch {
-            settingKey: "usePrimary"
-            defaultValue: true
+        PluginSwitch { settingKey: "autoPaste"; defaultValue: false }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        PluginText {
+            Layout.fillWidth: true
+            text: root.plugin.t("ocrLang")
+            wrapMode: Text.Wrap
+        }
+        PluginDropdown {
+            settingKey: "ocrLang"
+            defaultValue: "auto"
+            options: [root.plugin.t("opt_auto"), "English", "Русский", "English + Русский", "Українська", "Deutsch", "Français", "Español"]
+            values: ["auto", "eng", "rus", "eng+rus", "ukr", "deu", "fra", "spa"]
         }
     }
 
