@@ -377,8 +377,8 @@ SettingsPage {
         PluginDropdown {
             settingKey: "ocrLang"
             defaultValue: "auto"
-            options: [root.plugin.t("opt_auto"), "English", "Русский", "English + Русский", "Українська", "Deutsch", "Français", "Español"]
-            values: ["auto", "eng", "rus", "eng+rus", "ukr", "deu", "fra", "spa"]
+            options: [root.plugin.t("opt_auto"), "English + Русский"].concat(Languages.names)
+            values: ["auto", "eng+rus", "eng", "rus", "ukr", "spa", "deu", "fra", "por", "pol", "ita", "jpn", "kor", "chi_sim", "tur", "ara", "hye", "vie", "aze", "chi_tra", "ind", "nld", "fas", "hin", "bul", "hrv", "srp", "ben"]
         }
     }
 
@@ -392,5 +392,51 @@ SettingsPage {
             settingKey: "translit"
             defaultValue: false
         }
+    }
+
+    component Label: PluginText {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+    }
+    Label { font.bold: true; text: root.plugin.t("screen") }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("opacity") }
+        PluginNumber { settingKey: "screenOpacity"; defaultValue: 100; from: 30; to: 100; stepSize: 2; suffix: "%" }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("size") }
+        PluginNumber { settingKey: "screenText"; defaultValue: 100; from: 70; to: 180; stepSize: 5; suffix: "%" }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("set_display_sec") }
+        PluginNumber { settingKey: "screenSec"; defaultValue: 0; from: 0; to: 120; stepSize: 1; suffix: root.plugin.t("suffix_sec") }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("outside") }
+        PluginSwitch { settingKey: "screenClick"; defaultValue: true }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("motion") }
+        PluginSwitch { settingKey: "reducedMotion"; defaultValue: false }
+    }
+    Label { font.bold: true; text: root.plugin.t("history") }
+    Label {
+        text: root.plugin.main && root.plugin.main.historyStore.failed ? root.plugin.t("historyError") : root.plugin.t("privacy")
+        color: root.plugin.theme.subtext0
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("saveHistory") }
+        PluginSwitch { settingKey: "saveHistory"; defaultValue: false }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: root.plugin.t("days") }
+        PluginNumber { settingKey: "historyDays"; defaultValue: 30; from: 1; to: 365; stepSize: 1 }
     }
 }

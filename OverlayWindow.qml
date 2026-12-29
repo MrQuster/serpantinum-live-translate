@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs as Shell
 import qs.sdk
+import "Placement.js" as Placement
 
 PluginWindow {
     id: root
@@ -13,59 +14,78 @@ PluginWindow {
     readonly property var m: plugin ? plugin.main : null
     readonly property bool isTop: plugin ? plugin.setting("position", "bottom") === "top" : false
     readonly property int edgeMargin: plugin ? Math.round(plugin.s(isTop ? 58 : 76)) : 76
-    readonly property int cardWidth: Math.min(screen ? screen.width - 48 : 640, plugin ? Math.round(plugin.s(560)) : 560)
+    readonly property int cardWidth: Math.min(width > 48 ? width - 48 : 640, plugin ? Math.round(plugin.s(560)) : 560)
     readonly property bool picking: m ? m.choosingLanguages : false
 
+    readonly property bool onScreen: !!m && m.page === "screen"
+    readonly property bool browsing: !!m && m.page === "history"
+    readonly property bool reduced: !!m && m.reducedMotion
     property bool mounted: false
     readonly property bool closing: !m || m.closing
     layer: "overlay"
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; bottom: true; left: true; right: true }
-    WlrLayershell.keyboardFocus: !closing && (m.editing || picking) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: !closing && (m.editing || picking || browsing || onScreen) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     mask: closing ? noInput : null
     Region { id: noInput; width: 0; height: 0 }
     Shortcut { sequence: "Escape"; enabled: !root.closing; onActivated: root.m.closeOverlay() }
     // The first press outside dismisses the overlay, even on another monitor.
     Variants {
-        model: root.closing ? [] : Quickshell.screens.filter(screen => screen !== root.screen)
+        model: root.closing && !root.onScreen ? [] : Quickshell.screens.filter(screen => screen !== root.screen)
         delegate: PluginWindow {
+            id: extra
             required property var modelData
             screen: modelData
             plugin: root.plugin
             layer: "overlay"
             exclusionMode: ExclusionMode.Ignore
             anchors { top: true; bottom: true; left: true; right: true }
+            mask: root.closing ? emptyRegion : null
+            Region { id: emptyRegion; width: 0; height: 0 }
             MouseArea {
                 anchors.fill: parent
+                enabled: !root.onScreen
                 acceptedButtons: Qt.AllButtons
                 onPressed: if (!root.closing) root.m.closeOverlay()
+            }
+            Loader {
+                anchors.fill: parent
+                active: root.onScreen
+                sourceComponent: ScreenLayer {
+                    plugin: root.plugin
+                    output: extra.modelData
+                    primary: false
+                }
             }
         }
     }
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
+        enabled: !root.onScreen
         onPressed: mouse => {
-            if (!root.closing && !card.contains(mapToItem(card, mouse.x, mouse.y)))
+            const panel = root.browsing ? library : card;
+            if (!root.closing && !panel.contains(mapToItem(panel, mouse.x, mouse.y)))
                 root.m.closeOverlay();
         }
     }
     Item {
         id: entrance
+        visible: !root.browsing && !root.onScreen
         property real phase: root.mounted && !root.closing ? 1 : 0
         Behavior on phase {
             NumberAnimation {
                 duration: root.closing ? 135 : 195
-                easing.type: root.closing ? Easing.InCubic : Easing.OutCubic
+                easing.type: Easing.OutCubic
             }
         }
         anchors.horizontalCenter: parent.horizontalCenter
         width: root.cardWidth
         height: card.implicitHeight
         y: (root.isTop ? root.edgeMargin : parent.height - height - root.edgeMargin)
-           + (root.isTop ? -1 : 1) * root.plugin.s(14) * (1 - phase)
+        transform: Translate { y: root.reduced ? 0 : (root.isTop ? -1 : 1) * root.plugin.s(14) * (1 - entrance.phase) }
         opacity: phase
-        scale: 0.97 + 0.03 * phase
+        scale: root.reduced ? 1 : 0.97 + 0.03 * phase
         transformOrigin: root.isTop ? Item.Top : Item.Bottom
 
         PluginCard {
@@ -238,9 +258,23 @@ PluginWindow {
                             PluginIconButton {
                                 id: captureButton
                                 icon: "󰹑"
-                                visible: !root.picking && !phraseInput.text.length && !root.m.canRetry && root.m.status !== "loading"
+                                visible: !root.picking && !phraseInput.text.length && root.m.editing && !root.m.canRetry && root.m.status !== "loading"
                                 Accessible.name: root.plugin.t("ocr")
-                                onClicked: root.m.capture()
+                                onClicked: root.m.capture(false, true)
+                            }
+                            PluginIconButton {
+                                id: screenButton
+                                icon: "󰍹"
+                                visible: captureButton.visible
+                                Accessible.name: root.plugin.t("screen")
+                                onClicked: root.m.capture(true, true)
+                            }
+                            PluginIconButton {
+                                id: historyButton
+                                icon: "󰋚"
+                                visible: !root.picking && !phraseInput.text.length && root.m.status !== "loading"
+                                Accessible.name: root.plugin.t("history")
+                                onClicked: root.m.openHistory()
                             }
                             PluginIconButton {
                                 id: editButton
@@ -281,10 +315,14 @@ PluginWindow {
                                 copyButton.visible ? hintMetrics.advanceWidth(copyButton.Accessible.name) : 0,
                                 swapButton.visible ? hintMetrics.advanceWidth(swapButton.Accessible.name) : 0,
                                 hintMetrics.advanceWidth(captureButton.Accessible.name),
+                                hintMetrics.advanceWidth(screenButton.Accessible.name),
+                                hintMetrics.advanceWidth(historyButton.Accessible.name),
                                 hintMetrics.advanceWidth(editButton.Accessible.name),
                                 hintMetrics.advanceWidth(closeButton.Accessible.name))) + 2
                             textFormat: Text.PlainText
                             text: {
+                                if (screenButton.visible && screenButton.isHoveredOrHighlighted) return screenButton.Accessible.name;
+                                if (historyButton.visible && historyButton.isHoveredOrHighlighted) return historyButton.Accessible.name;
                                 if (captureButton.visible && captureButton.isHoveredOrHighlighted) return captureButton.Accessible.name;
                                 if (copyButton.isHoveredOrHighlighted) return copyButton.Accessible.name;
                                 if (swapButton.isHoveredOrHighlighted) return swapButton.Accessible.name;
@@ -387,6 +425,26 @@ PluginWindow {
         }
     }
 
+    Loader {
+        anchors.fill: parent
+        active: root.onScreen
+        sourceComponent: ScreenLayer {
+            plugin: root.plugin
+            output: root.screen
+            primary: true
+        }
+    }
+    Loader {
+        id: library
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 24, root.plugin.s(760))
+        height: Math.min(parent.height - 40, root.plugin.s(590))
+        active: root.browsing
+        focus: active
+        opacity: entrance.phase
+        scale: root.reduced ? 1 : 0.97 + 0.03 * entrance.phase
+        sourceComponent: HistoryPage { plugin: root.plugin }
+    }
     Connections {
         target: root.m
         ignoreUnknownSignals: true
@@ -416,7 +474,8 @@ PluginWindow {
     }
 
     Component.onCompleted: {
-        const active = Shell.Compositor.focusedScreen();
+        const active = root.onScreen && root.m.screenData
+            ? Placement.owner(root.m.screenData.region, Quickshell.screens) : Shell.Compositor.focusedScreen();
         if (active) root.screen = active;
         Qt.callLater(() => root.mounted = true);
         if (root.m && root.m.editing) root.startEditing();

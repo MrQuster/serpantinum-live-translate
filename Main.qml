@@ -34,6 +34,43 @@ PluginMain {
     property bool clipboardEmpty: false
     property bool capturing: false
     property bool closing: false
+    property string page: "editor"
+    property var screenData: null
+    property var screenResults: []
+    readonly property alias historyStore: history
+    readonly property bool reducedMotion: settingBool("reducedMotion", false)
+    property int _historyToken: -1
+
+    HistoryStore { id: history; plugin: root.plugin }
+
+    function openHistory() {
+        resetTranslation();
+        history.expire();
+        page = "history";
+        openOverlay(false);
+    }
+
+    function retranslate(entry) {
+        translateText(entry.source, entry.from, entry.to, false, null, true);
+    }
+
+    function remember(job) {
+        if (!history.consent || _historyToken !== history.generation) return;
+        if (screenData) {
+            history.record(screenData.boxes.map((b, i) => ({
+                source: b.text, result: screenResults[i], detected: job.languages[i]
+            })), activeSourceLang, targetLang);
+        } else {
+            history.record([{source: sourceText, result: translatedText, detected: detectedLang}],
+                           activeSourceLang, targetLang);
+        }
+    }
+
+    function numberSetting(key, fallback, min, max) {
+        const value = Number(plugin ? plugin.setting(key, fallback) : fallback);
+        return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+    }
+
     Timer {
         id: closeTimer
         interval: 165
@@ -56,9 +93,18 @@ PluginMain {
         errorText = plugin.t("ocr_" + key);
         openOverlay(true);
     }
-    function capture() {
+    function capture(screenMode, useCurrentPair) {
         if (capturing || !plugin) return false;
         if (!plugin.permissions.has("exec")) { ocrError("permission"); return false; }
+        if (screenMode && !plugin.permissions.has("network")) {
+            resetTranslation();
+            checkNetwork();
+            openOverlay(true);
+            return false;
+        }
+        captureDelay.screenMode = !!screenMode;
+        captureDelay.fromLang = useCurrentPair ? activeSourceLang : settingStr("sourceLang", "auto");
+        captureDelay.toLang = useCurrentPair ? targetLang : settingStr("targetLang", defaultTargetLang());
         closeOverlay();
         capturing = true;
         if (!closing) return startCapture(_seq);
@@ -69,6 +115,9 @@ PluginMain {
     Timer {
         id: captureDelay
         property int serial: 0
+        property bool screenMode: false
+        property string fromLang
+        property string toLang
         interval: closeTimer.interval + 40
         onTriggered: root.startCapture(serial)
     }
@@ -77,20 +126,30 @@ PluginMain {
             capturing = false;
             return false;
         }
-        const started = plugin.exec(["python3", "-I", "-B", plugin.path + "/ocr.py",
-            settingStr("ocrLang", "auto"), settingStr("sourceLang", "auto")], (code, output) => {
-                capturing = false;
-                if (serial !== _seq || !plugin || !plugin.permissions.has("exec")) return;
-                let payload;
-                try { payload = JSON.parse(output); } catch (_) {}
-                if (code !== 0 || !payload) { ocrError(code === -1 ? "python" : "recognize"); return; }
-                if (payload.error === "cancel") return;
-                if (!payload.text) { ocrError(payload.error || "empty"); return; }
-                resetTranslation();
-                sourceText = payload.text;
-                openOverlay(true);
-                loadEditor(sourceText);
-            });
+        const args = ["python3", "-I", "-B", plugin.path + "/ocr.py"];
+        if (captureDelay.screenMode) args.push("--screen");
+        args.push(settingStr("ocrLang", "auto"), captureDelay.fromLang);
+        const started = plugin.exec(args, (code, output) => {
+            capturing = false;
+            if (serial !== _seq || !plugin || !plugin.permissions.has("exec")) return;
+            let payload;
+            try { payload = JSON.parse(output); } catch (_) {}
+            if (code !== 0 || !payload) { ocrError(code === -1 ? "python" : "recognize"); return; }
+            if (payload.error === "cancel") return;
+            if (captureDelay.screenMode) {
+                if (!payload.boxes || !payload.boxes.length) { ocrError(payload.error || "empty"); return; }
+                translateText(payload.boxes.map(b => b.text).join("\n\n"),
+                              captureDelay.fromLang, captureDelay.toLang, false, payload);
+                return;
+            }
+            if (!payload.text) { ocrError(payload.error || "empty"); return; }
+            resetTranslation();
+            activeSourceLang = captureDelay.fromLang;
+            targetLang = captureDelay.toLang;
+            sourceText = payload.text;
+            openOverlay(true);
+            loadEditor(sourceText);
+        });
         if (started === false) { capturing = false; ocrError("permission"); return false; }
         return true;
     }
@@ -110,14 +169,14 @@ PluginMain {
     onIsOpenChanged: {
         if (isOpen) return;
         if (closing) finishClose();
-        else if (status === "loading") resetTranslation();
+        else if (status === "loading" || page !== "editor") resetTranslation();
         closing = false;
     }
 
     function defaultTargetLang() {
         const raw = Qt.locale().name || "";
         const prefix = raw.slice(0, 2).toLowerCase();
-        if (prefix === "zh") return "zh-CN";
+        if (prefix === "zh") return /TW|HK|MO/.test(raw) ? "zh-TW" : "zh-CN";
         if (prefix === "ua") return "uk";
         return Languages.indexOf(prefix) >= 0 ? prefix : "en";
     }
@@ -168,10 +227,11 @@ PluginMain {
 
     function scheduleHide() {
         hideTimer.stop();
-        if (closing || islandTicket || hovered || editing || choosingLanguages || status === "loading" || canRetry) return;
-        const sec = Number(plugin ? plugin.setting("displaySec", 10) : 10);
+        if (closing || page === "history" || islandTicket || hovered || editing || choosingLanguages || status === "loading" || canRetry) return;
+        const sec = page === "screen" ? numberSetting("screenSec", 0, 0, 120)
+                                     : Number(plugin ? plugin.setting("displaySec", 10) : 10);
         if (!isFinite(sec) || sec <= 0) return;
-        hideTimer.interval = Math.max(2000, Math.round(sec * 1000));
+        hideTimer.interval = Math.max(page === "screen" ? 1000 : 2000, Math.round(sec * 1000));
         hideTimer.restart();
     }
 
@@ -186,7 +246,11 @@ PluginMain {
     }
 
     function closeOverlay() {
-        if (closing) return;
+        if (captureDelay.running) { captureDelay.stop(); capturing = false; }
+        if (closing) {
+            ++_seq;
+            return;
+        }
         // Invalidate pending reads and translations immediately. Keep the
         // visible layout intact until the exit animation has completed.
         ++_seq;
@@ -206,7 +270,7 @@ PluginMain {
         editing = false;
         // closeOverlay already advanced the request counter. Do not cancel
         // a new capture or paste that started during the exit animation.
-        if (_job || status === "loading") clearTranslation(false);
+        if (page !== "editor" || _job || status === "loading") clearTranslation(false);
         else if (status === "idle") sourceText = "";
     }
 
@@ -248,9 +312,12 @@ PluginMain {
     }
 
     function copyTranslation() {
-        if (!plugin || status !== "ok" || !translatedText) return false;
-        if (!plugin.permissions.has("clipboard") || !plugin.clipboard) return false;
-        const text = displayText(translatedText);
+        if (status !== "ok" || !translatedText) return false;
+        return copyText(displayText(translatedText));
+    }
+
+    function copyText(text) {
+        if (!plugin || !plugin.permissions.has("clipboard") || !plugin.clipboard) return false;
         // The SDK passes one argument to wl-copy. A UTF-16 unit can take up
         // to three UTF-8 bytes, and Linux can cap a single argument at 128 KiB.
         if (text.length * 3 >= 128 * 1024) {
@@ -346,6 +413,10 @@ PluginMain {
     }
 
     function clearTranslation(keepEditor) {
+        if (page !== "editor") hovered = false;
+        page = "editor";
+        screenData = null;
+        screenResults = [];
         _job = null;
         islandTicket = 0;
         completedLength = 0;
@@ -364,7 +435,7 @@ PluginMain {
         if (!keepEditor) editing = false;
     }
 
-    function translateText(raw, sourceOverride, targetOverride, inline) {
+    function translateText(raw, sourceOverride, targetOverride, inline, screen, refresh) {
         if (!plugin) return;
         resetTranslation();
         sourceText = Translation.normalize(raw);
@@ -376,26 +447,60 @@ PluginMain {
         activeSourceLang = String(sourceOverride || activeSourceLang).toLowerCase();
         targetLang = String(targetOverride || targetLang).toLowerCase();
         const preferred = settingStr("provider", "google").toLowerCase();
-        const key = JSON.stringify([preferred, activeSourceLang, targetLang, sourceText]);
+        _historyToken = history.consent ? history.generation : -1;
+        if (screen) {
+            screenData = screen;
+            page = "screen";
+        }
         status = "loading";
         hideTimer.stop();
         if (inline) islandTicket = _seq;
         else openOverlay(false);
 
         if (!checkNetwork()) return;
-        const cached = cacheGet(key);
-        if (cached) {
-            detectedLang = cached.detectedLang;
-            translatedText = cached.text;
-            completedLength = sourceText.length;
-            cacheHit = true;
-            status = "ok";
-            scheduleHide();
-            return;
-        }
+        _job = { preferred, refresh: !!refresh, index: 0, offset: 0, languages: [] };
+        beginPart(preferred);
+    }
 
-        _job = { key: key, preferred: preferred };
-        requestChunk(preferred, false);
+    // A screen phrase has its own cache key and provider cursor. Never rely
+    // on a service preserving separators or returning one result per line.
+    function beginPart(provider) {
+        const job = _job;
+        job.input = screenData ? screenData.boxes[job.index].text : sourceText;
+        job.key = JSON.stringify([job.preferred, activeSourceLang, targetLang, job.input]);
+        job.output = "";
+        job.detected = "";
+        job.cursor = 0;
+        const cached = job.refresh ? null : cacheGet(job.key);
+        if (cached) {
+            if (!job.index) cacheHit = true;
+            job.output = cached.text;
+            job.detected = cached.detectedLang;
+            finishPart(provider);
+        } else {
+            cacheHit = false;
+            requestChunk(provider, false);
+        }
+    }
+
+    function finishPart(provider) {
+        const job = _job;
+        if (!detectedLang || detectedLang === "auto") detectedLang = job.detected;
+        completedLength = job.offset + job.input.length;
+        if (screenData) {
+            job.languages.push(job.detected);
+            screenResults = screenResults.concat([job.output]);
+            translatedText = screenResults.join("\n\n");
+            if (++job.index < screenData.boxes.length) {
+                job.offset = completedLength + 2;
+                beginPart(provider);
+                return;
+            }
+        } else translatedText = job.output;
+        _job = null;
+        status = "ok";
+        remember(job);
+        scheduleHide();
     }
 
     function checkNetwork() {
@@ -410,34 +515,36 @@ PluginMain {
     function requestChunk(provider, isFallback) {
         if (!checkNetwork()) return;
         const seq = _seq;
-        const chunk = Translation.nextChunk(sourceText, completedLength, provider);
+        const chunk = Translation.nextChunk(_job.input, _job.cursor, provider);
         _fetchProvider(provider, chunk.input, activeSourceLang, targetLang, (res, err) => {
             if (seq !== _seq || !_job || !checkNetwork()) return;
             if (!res) {
                 if (!isFallback) {
-                    plugin.log.warn(provider + " failed: " + err);
+                    plugin.log.warn(provider + " failed, trying fallback");
                     requestChunk(provider === "google" ? "mymemory" : "google", true);
                     return;
                 }
-                plugin.log.error("all providers failed: " + err);
+                plugin.log.error("all providers failed");
                 status = "error";
                 errorText = plugin.t("error_providers", "Translation failed");
                 scheduleHide();
                 return;
             }
 
-            if (!detectedLang || detectedLang === "auto") detectedLang = res.detectedLang;
-            translatedText += chunk.separator + res.text;
-            completedLength = chunk.end;
-            if (completedLength < sourceText.length) {
-                // Stay with the working service for the rest of this translation.
+            if (!_job.detected || _job.detected === "auto") _job.detected = res.detectedLang;
+            _job.output += chunk.separator + res.text;
+            _job.cursor = chunk.end;
+            completedLength = _job.offset + chunk.end;
+            if (!screenData) {
+                detectedLang = _job.detected;
+                translatedText = _job.output;
+            }
+            if (chunk.end < _job.input.length) {
                 requestChunk(provider, false);
                 return;
             }
-            cachePut(_job.key, { text: translatedText, detectedLang: detectedLang });
-            _job = null;
-            status = "ok";
-            scheduleHide();
+            cachePut(_job.key, { text: _job.output, detectedLang: _job.detected });
+            finishPart(provider);
         });
     }
 
@@ -530,6 +637,8 @@ PluginMain {
         }
 
         function ocr() { return root.capture() ? "ok" : "busy"; }
+        function screen() { return root.capture(true) ? "ok" : "busy"; }
+        function history() { root.openHistory(); return "ok"; }
         function islandTranslate(text) {
             if (root.isOpen || root.capturing || root.status === "loading" || typeof text !== "string"
                     || !text.trim() || text.length > 32000) return 0;
@@ -568,6 +677,9 @@ PluginMain {
         function status() {
             return JSON.stringify({
                 "open": root.isOpen,
+                "page": root.page,
+                "capturing": root.capturing,
+                "phrases": root.screenResults.length,
                 "status": root.status,
                 "sourceLang": root.detectedLang,
                 "targetLang": root.targetLang,

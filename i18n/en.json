@@ -1,6 +1,6 @@
 {
   "name": "Live Translate",
-  "description": "Translate typed or pasted text and selected screen regions. Optional clipboard prefill.",
+  "description": "Translate text and selected screen regions in place. Optional local history and favorites.",
   "set_source": "Source language",
   "set_target": "Target language",
   "opt_auto": "Auto-detect",
@@ -60,5 +60,24 @@
   "ocr_timeout": "Capture timed out. Try again.",
   "ocr_empty": "No text found. Try a clearer region.",
   "ocr_size": "Choose a smaller, non-empty area",
-  "ocr_recognize": "Could not recognize text"
+  "ocr_recognize": "Could not recognize text",
+  "screen": "Translate on screen",
+  "history": "Translation history",
+  "opacity": "Background opacity",
+  "size": "Text size",
+  "outside": "Close on outside click",
+  "motion": "Reduce motion",
+  "saveHistory": "Save history locally",
+  "days": "Keep entries for (days)",
+  "privacy": "Disabling history or reaching the retention limit also removes favorites.",
+  "historyError": "Check Run commands permission and local storage.",
+  "favorites": "Favorites",
+  "search": "Search both texts",
+  "noMatch": "No matches",
+  "noHistory": "No translations yet",
+  "copySource": "Copy original",
+  "again": "Translate again",
+  "delete": "Delete",
+  "clear": "Clear history",
+  "confirm": "Delete everything, including favorites?"
 }

@@ -499,4 +499,77 @@ TestCase {
         compare(main.activeSourceLang, "auto");
         compare(main.targetLang.toLowerCase(), main.defaultTargetLang().toLowerCase());
     }
+
+    function screenJob() {
+        compare(api.ipc.screen(), "ok");
+        compare(api.ipc.screen(), "busy");
+        verify(api.lastCommand.includes("--screen"));
+        api.reads.shift()(0, JSON.stringify({boxes:[{text:"First"}, {text:"Second"}]}));
+        compare(main.page, "screen");
+    }
+
+    function test_screenResumeAndCache() {
+        screenJob();
+        const first = nextRequest();
+        compare(first.input, "First");
+        succeed(first, "Un");
+        compare(main.screenResults, ["Un"]);
+        nextRequest().reply(500, "", null);
+        const fallback = nextRequest();
+        verify(fallback.myMemory);
+        compare(fallback.input, "Second");
+        fallback.reply(500, "", null);
+        verify(main.canRetry);
+        main.retryTranslation();
+        const resumed = nextRequest();
+        compare(resumed.input, "Second");
+        succeed(resumed, "Deux");
+        compare(main.screenResults, ["Un", "Deux"]);
+        compare(main.completedLength, main.sourceText.length);
+        compare(main.historyStore.entries.length, 0);
+        screenJob();
+        compare(main.translatedText, "Un\n\nDeux");
+        verify(main.cacheHit);
+        compare(api.requests.length, 0);
+    }
+
+    function test_screenCancellation() {
+        screenJob();
+        api.ipc.close();
+        succeed(nextRequest(), "Late");
+        compare(main.screenResults.length, 0);
+        compare(api.requests.length, 0);
+        compare(main.screenData, null);
+        api.ipc.screen();
+        api.reads.shift()(0, JSON.stringify({error:"cancel"}));
+        compare(main.errorText, "");
+        verify(!main.capturing);
+    }
+
+    function test_screenRequiresPermissionBeforeCapture() {
+        api.allowNetwork = false;
+        api.ipc.screen();
+        compare(main.errorText, "perm_missing");
+        compare(api.reads.length, 0);
+        api.allowNetwork = true;
+        api.allowExec = false;
+        api.ipc.screen();
+        compare(main.errorText, "ocr_permission");
+        compare(api.reads.length, 0);
+    }
+
+    function test_historyRefreshBypassesCache() {
+        const entry = {source:"Hello", from:"en", to:"fr"};
+        main.translateText(entry.source, "en", "fr");
+        succeed(nextRequest(), "Salut");
+        api.ipc.history();
+        compare(main.page, "history");
+        main.retranslate(entry);
+        const request = nextRequest();
+        verify(request.url.includes("sl=en&tl=fr"));
+        succeed(request, "Bonjour");
+        compare(main.translatedText, "Bonjour");
+        verify(!main.cacheHit);
+        compare(api.reads.length, 0);
+    }
 }

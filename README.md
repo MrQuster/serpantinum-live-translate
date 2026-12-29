@@ -8,11 +8,34 @@ Translate a screen region, pasted or typed text in a native [Serpantinum](https:
 - Keeps keyboard focus in your app until you edit text or choose languages
 - Rebind the hotkey directly inside plugin settings (Hyprland `hyprland.lua` / `config/keybinds.lua` and `hyprland.conf`) with backup, symlink support, conflict detection, and no lock-screen trigger
 - Optional Cyrillic-to-Latin transliteration
-- English and Russian translations included
+- Interface translations for all 26 Serpantinum languages
+- On-screen translation and optional local history with favorites
 
 ![Live Translate Overlay](preview.png)
 
-## Using the overlay in Live Translate 1.2.1
+## Live Translate 1.3.0
+
+See the [changelog](CHANGELOG.md) and [verification notes](TESTING.md).
+
+### Translate on screen
+
+Choose **Translate on screen** from the menu or click the monitor in the empty editor. The editor uses the current language pair. The menu and IPC use the defaults. **Completing the selection submits the recognized phrases to the translation service immediately.** Use **Select area** for a draft you can review first. Escape cancels selection.
+
+The plugin takes one capture after you select a region. There is no background capture. The image goes from grim to Tesseract in memory. Only text is sent to the translation services. The plugin never writes a screenshot or places one on the clipboard.
+
+Translations appear progressively over the original lines. A phrase across a monitor boundary appears once, on the output with the largest overlap. The labels use logical coordinates, adjust font size and wrap. Click a label to see the full text if it cannot fit. Results stay at the captured positions until dismissed. If the underlying window moves, select the area again. Choose a smaller area for more than 100 phrases or 24 million logical pixels.
+
+Copy the complete translation from the floating toolbar. Press Escape, use the close button or click outside to dismiss. In Settings adjust background opacity (30–100%), text size (70–180%), outside-click dismissal and the independent timeout (0–120 seconds, off by default). Reduce motion keeps fades while removing movement and scaling.
+
+### History and favorites
+
+Open **Translation history** from the menu or the clock button. Saving is **off by default**. To opt in, choose **Save history locally** on the page or in Settings. Search the original or translation, filter either language and use the star in the toolbar to show favorites. Each row shows the language pair, local date and time, original and result. The row controls star, copy the original, copy the translation, retranslate without using the cache, or delete the entry. Expand long entries with the arrow. The broom clears all entries after confirmation.
+
+With saving enabled, completed translations from all entry points are stored as plain text in a private directory at `$XDG_DATA_HOME/serpantinum/plugin-data/mrquster.live-translate/private/history.json` (normally under `~/.local/share`). Screen phrases are separate entries. No drafts, screenshots, coordinates or incomplete jobs are stored in history. The file is local and unencrypted. Identical sources with the same requested pair keep their star and update the date and translation.
+
+Retention defaults to 30 days, adjustable from 1 to 365. Expiry runs on load, when opening history, on changes and once a minute while active. The newest 300 entries are kept within a combined budget of one million UTF-16 units of source and result. These limits also apply to favorites. Turning off saving clears the file contents, including favorites, and stops new history writes. The original 32-result in-memory translation cache is independent of history.
+
+### Editor and review OCR
 
 - Open from the menu or shortcut and type or paste your text. **Auto-paste clipboard text** is off by default, including when upgrading. Enabling it reads the regular clipboard into the editor. It waits for **Enter** before sending. The explicit `clipboard` command still translates immediately.
 - Click outside the card to dismiss it. The first outside press is consumed. Escape works when the editor or language picker has keyboard focus. Reopening during the exit animation cancels the close.
@@ -43,6 +66,7 @@ Or directly from GitHub:
 serpantinum plugin install MrQuster/serpantinum-live-translate@main
 ```
 
+- For either OCR mode install Python 3, slurp, grim, Tesseract and the language data you need. The compositor must support layer shell and region capture.
 - Install `wl-clipboard` (`wl-paste` / `wl-copy`) for automatic clipboard access and copy translations.
 - Setting or clearing a Hyprland hotkey from the plugin settings requires `python3` (standard library only).
 
@@ -54,6 +78,12 @@ serpantinum plugin ipc mrquster.live-translate toggle
 
 # Select a screen area and review the recognized text
 serpantinum plugin ipc mrquster.live-translate ocr
+
+# Translate the selected area in place, without a review step
+serpantinum plugin ipc mrquster.live-translate screen
+
+# Search translations and manage favorites
+serpantinum plugin ipc mrquster.live-translate history
 
 # Translate text directly
 serpantinum plugin ipc mrquster.live-translate translate "Hello world"
@@ -92,16 +122,21 @@ Before each change, the helper saves a backup next to the resolved config file w
 
 - **Network (`network`)** sends text to the selected service (`translate.googleapis.com` or `api.mymemory.translated.net`). If a request fails, the other service may receive that part and the remaining text.
 - **Clipboard (`clipboard`)** allows the plugin to read clipboard text when explicitly requested or when auto-paste is enabled. It also allows copying the result or IPC command.
-- **Run commands (`exec`)** enables `wl-paste` with clipboard permission, OCR on request and the Hyprland hotkey helper in Settings.
+- **Run commands (`exec`)** enables `wl-paste` with clipboard permission, OCR on request, creation of the private history folder with `mkdir` after opt-in, and the Hyprland hotkey helper in Settings.
 
 ## Tests
 
 Run the Python tests with `python3 -B -m unittest discover -s tests`. The Qt Quick tests use Qt 6 and the Serpantinum SDK. Run them from the repository root with Qt 6’s `qmltestrunner` on your PATH.
 
 ```sh
+# Arch Linux may put Qt 5 tools first.
+if [ -x /usr/lib/qt6/bin/qmltestrunner ]; then
+    export PATH="/usr/lib/qt6/bin:$PATH"
+fi
 imports=$(mktemp -d)
 ln -s "$HOME/.local/share/serpantinum/current/src/quickshell" "$imports/qs"
 QT_QPA_PLATFORM=offscreen qmltestrunner -import "$imports" -input tests
+qmllint -I "$imports" *.qml
 unlink "$imports/qs"
 rmdir "$imports"
 ```
