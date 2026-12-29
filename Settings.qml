@@ -426,7 +426,8 @@ SettingsPage {
     }
     Label { font.bold: true; text: root.plugin.t("history") }
     Label {
-        text: root.plugin.main && root.plugin.main.historyStore.failed ? root.plugin.t("historyError") : root.plugin.t("privacy")
+        text: root.plugin.main && root.plugin.main.historyStore.failed
+            ? root.plugin.t(root.plugin.main.historyStore.errorKey) : root.plugin.t("privacy")
         color: root.plugin.theme.subtext0
     }
     RowLayout {

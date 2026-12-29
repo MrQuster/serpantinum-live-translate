@@ -79,5 +79,8 @@
   "again": "Traduci di nuovo",
   "delete": "Elimina",
   "clear": "Cancella cronologia",
-  "confirm": "Eliminare tutto, preferiti inclusi?"
+  "confirm": "Eliminare tutto, preferiti inclusi?",
+  "historyDamaged": "Il file history.json è danneggiato e illeggibile. Puoi cancellare la cronologia per ricominciare.",
+  "expand": "Mostra testo completo",
+  "collapse": "Comprimi testo"
 }

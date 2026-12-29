@@ -6,14 +6,21 @@ Tests used the working tree based on 1.2.1 (`892e9e9`). The [README](README.md#t
 
 | Check | Observed result |
 | --- | --- |
-| Python unittest | 13 passed, including the original OCR and hotkey tests, capture geometry and all 26 catalogues |
+| Python unittest | 18 passed, including five QuickShell storage tests, OCR, hotkeys, capture geometry and all 26 catalogues |
 | Qt Quick Test | 39 passed, including suite setup/teardown, 0 failed or skipped |
 | Qt 6 qmllint with the Serpantinum import path | No diagnostics |
 | git diff --check | Clean |
 
 The Qt tests cover provider size limits, paragraph boundaries, retries, stale replies, clipboard modes, inline IPC, screen cancellation and permissions, caching, history refresh, filtering, expiry and output boundaries. Provider failures are simulated.
 
-## Interactive checks
+## Review regression checks after ff93519
+
+- niri rendered the toolbar, hovered and idle phrases, and the history hint using all 95 static palettes. In-memory pixel samples matched the theme fills and the hint’s antialiased text. Two more runs used light and dark colors generated from the Serpantinum Matugen template (one RGB level of tolerance for compositing).
+- On nested Hyprland with 1× and 2× outputs, region OCR returned four labels. Checked the hover fill and expanded card with Mocha and Latte. Google requests failed during this run and MyMemory supplied the translations.
+- In a disposable niri profile, cancelling the reset preserved a broken file byte for byte. Confirming wrote `[]` and allowed a new translation and favorite. Denying read access showed Retry. Restoring access and retrying reloaded the favorite. Denying write access prevented reset and preserved the file.
+- The automated FileView tests include empty files, malformed JSON, a wrong root type and a mixture of valid and invalid records. They also check first use, favorites after reopening, disabling storage and failed writes.
+
+## Initial 1.3.0 interactive checks
 
 An isolated QuickShell test host used the installed Serpantinum 2.8.2 plugin manager, SDK, window host and IPC handler. Only Live Translate was linked into its test profile. Commands went through `serpantinum plugin ipc mrquster.live-translate`. Test surfaces displayed synthetic English text. Screen samples were inspected in memory.
 

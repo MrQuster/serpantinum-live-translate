@@ -12,7 +12,9 @@ Item {
     readonly property bool canPrepare: !!plugin && plugin.permissions.has("exec")
     readonly property string directory: plugin ? plugin.dataDir + "/private" : ""
     readonly property string filename: directory + "/history.json"
-    property bool failed: false
+    property string errorKey: ""
+    readonly property bool failed: errorKey !== ""
+    readonly property bool damaged: errorKey === "historyDamaged"
     property int generation: 0
     property bool started: false
     readonly property bool usable: consent && ready && !failed
@@ -31,31 +33,34 @@ Item {
                 file.source = "HistoryFile.qml";
                 if (file.item) {
                     file.item.path = filename;
-                    failed = !file.item.write([]);
-                } else failed = true;
+                    errorKey = file.item.write([]) ? "" : "historyError";
+                } else errorKey = "historyError";
             }
             wasEnabled = false;
             file.source = "";
             return;
         }
-        failed = false;
+        // A retry must read the current file, not the previous FileView cache.
+        file.source = "";
+        errorKey = "";
         wasEnabled = true;
         if (!canPrepare || plugin.exec(["mkdir", "-p", "-m", "700", "--", directory], code => {
             if (token !== generation || !consent) return;
-            if (code !== 0) { failed = true; return; }
+            if (code !== 0) { errorKey = "historyError"; return; }
             file.source = "HistoryFile.qml";
-            if (!file.item) { failed = true; return; }
+            if (!file.item) { errorKey = "historyError"; return; }
             const rows = file.item.read(filename);
-            if (file.item.failed) { failed = true; return; }
+            if (file.item.failed) { errorKey = "historyError"; return; }
+            if (rows === null) { errorKey = "historyDamaged"; return; }
             entries = rows;
             ready = true;
             expire();
-        }) === false) failed = true;
+        }) === false) errorKey = "historyError";
     }
 
     function save(next) {
         if (!usable) return;
-        if (!file.item.write(next)) { failed = true; return; }
+        if (!file.item.write(next)) { errorKey = "historyError"; return; }
         entries = next;
     }
 
@@ -75,10 +80,17 @@ Item {
     }
 
     function remove(entry) { save(entries.filter(e => !History.same(e, entry))); }
-    function clear() { save([]); }
+    // Called only by the confirmation button. A damaged file cannot go
+    // through save(), since all ordinary writes stay locked until recovery.
+    function clear() {
+        if (!damaged) { save([]); return; }
+        if (!consent || !file.item) return;
+        if (!file.item.write([])) { errorKey = "historyError"; return; }
+        configure();
+    }
 
     onConsentChanged: configure()
-    onCanPrepareChanged: if (canPrepare && failed && consent) configure()
+    onCanPrepareChanged: if (canPrepare && errorKey === "historyError" && consent) configure()
     onDaysChanged: expire()
     Component.onCompleted: {
         started = true;

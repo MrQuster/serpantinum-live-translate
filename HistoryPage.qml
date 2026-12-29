@@ -13,6 +13,7 @@ PluginCard {
     readonly property var main: plugin.main
     readonly property var store: main.historyStore
     readonly property var rows: store.entries
+    property Item hintAction: null
     property bool starred: false
     property bool confirming: false
     property bool narrow: width < s(610)
@@ -37,9 +38,11 @@ PluginCard {
         Accessible.name: label
         Accessible.role: Accessible.Button
         Accessible.onPressAction: clicked()
-        ToolTip.visible: isHoveredOrHighlighted
-        ToolTip.delay: 400
-        ToolTip.text: label
+        readonly property bool showingHint: visible && (isHoveredOrHighlighted || activeFocus)
+        onShowingHintChanged: {
+            if (showingHint) page.hintAction = this;
+            else if (page.hintAction === this) page.hintAction = null;
+        }
     }
 
     component Filter: PluginDropdown {
@@ -76,13 +79,21 @@ PluginCard {
         spacing: page.s(10)
         RowLayout {
             Layout.fillWidth: true
-            Action { icon: "󰌍"; label: page.t("name"); onClicked: page.main.manual() }
+            Action { icon: "󰌍"; label: page.t("tip_edit"); onClicked: page.main.manual() }
             PluginText {
                 Layout.fillWidth: true
                 font.pixelSize: page.s(18)
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 text: page.t("history")
+            }
+            PluginText {
+                Layout.maximumWidth: page.width * 0.4
+                font.pixelSize: page.s(11)
+                color: page.plugin.theme.subtext0
+                textFormat: Text.PlainText
+                text: page.hintAction ? page.hintAction.label : ""
+                elide: Text.ElideRight
             }
             Action {
                 visible: page.store.usable && page.rows.length > 0
@@ -93,7 +104,7 @@ PluginCard {
             Action { icon: "󰅖"; label: page.t("tip_close"); onClicked: page.main.closeOverlay() }
         }
         RowLayout {
-            visible: page.confirming && page.rows.length > 0
+            visible: page.confirming && (page.store.damaged || (page.store.usable && page.rows.length > 0))
             PluginText {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -152,7 +163,7 @@ PluginCard {
                 spacing: page.s(14)
                 PluginText {
                     Layout.fillWidth: true
-                    text: page.store.failed ? page.t("historyError")
+                    text: page.store.failed ? page.t(page.store.errorKey)
                         : !page.store.consent ? page.t("privacy")
                         : !page.matches.length && page.rows.length ? page.t("noMatch") : page.t("noHistory")
                     horizontalAlignment: Text.AlignHCenter
@@ -160,7 +171,14 @@ PluginCard {
                     color: page.plugin.theme.subtext1
                 }
                 OverlayButton {
-                    visible: !page.store.consent || page.store.failed
+                    visible: page.store.damaged && !page.confirming
+                    Layout.alignment: Qt.AlignHCenter
+                    plugin: page.plugin
+                    text: page.t("clear")
+                    onClicked: page.confirming = true
+                }
+                OverlayButton {
+                    visible: !page.store.consent || (page.store.failed && !page.store.damaged)
                     Layout.alignment: Qt.AlignHCenter
                     plugin: page.plugin
                     text: page.store.consent ? page.t("retry") : page.t("saveHistory")
@@ -275,7 +293,7 @@ PluginCard {
                         Layout.alignment: Qt.AlignHCenter
                         visible: source.truncated || result.truncated || row.full
                         icon: row.full ? "󰅃" : "󰅀"
-                        label: page.t("history")
+                        label: page.t(row.full ? "collapse" : "expand")
                         onClicked: page.expanded = row.full ? null : row.modelData
                     }
                 }

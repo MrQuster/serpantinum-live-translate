@@ -79,5 +79,8 @@
   "again": "Yenidən tərcümə et",
   "delete": "Sil",
   "clear": "Tarixçəni təmizlə",
-  "confirm": "Sevimlilər daxil hər şey silinsin?"
+  "confirm": "Sevimlilər daxil hər şey silinsin?",
+  "historyDamaged": "history.json zədələndiyi üçün oxunmur. Yenidən başlamaq üçün tarixçəni təmizləyə bilərsiniz.",
+  "expand": "Tam mətni göstər",
+  "collapse": "Mətni yığ"
 }

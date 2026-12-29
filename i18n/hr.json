@@ -79,5 +79,8 @@
   "again": "Prevedi ponovno",
   "delete": "Izbriši",
   "clear": "Očisti povijest",
-  "confirm": "Izbrisati sve, uključujući omiljene stavke?"
+  "confirm": "Izbrisati sve, uključujući omiljene stavke?",
+  "historyDamaged": "Datoteka history.json je oštećena i ne može se pročitati. Možete očistiti povijest i početi ispočetka.",
+  "expand": "Prikaži cijeli tekst",
+  "collapse": "Sažmi tekst"
 }

@@ -10,6 +10,7 @@ class Catalogues(unittest.TestCase):
         codes = "ar az bg bn de en es fa fr hi hr hy id it ja ko nl pl pt ru sr tr ua vi zh zh_tw"
         self.assertEqual({f.stem for f in folder.glob("*.json")}, set(codes.split()))
         reference = json.loads((folder / "en.json").read_text())
+        self.assertTrue({"historyDamaged", "historyError", "expand", "collapse"} <= reference.keys())
         for code in codes.split():
             data = json.loads((folder / (code + ".json")).read_text())
             self.assertEqual(set(data), set(reference), code)

@@ -79,5 +79,8 @@
   "again": "Dịch lại",
   "delete": "Xóa",
   "clear": "Xóa lịch sử",
-  "confirm": "Xóa tất cả kể cả mục yêu thích?"
+  "confirm": "Xóa tất cả kể cả mục yêu thích?",
+  "historyDamaged": "Tệp history.json bị hỏng nên không thể đọc được. Bạn có thể xóa lịch sử để bắt đầu lại.",
+  "expand": "Hiện toàn bộ văn bản",
+  "collapse": "Thu gọn văn bản"
 }

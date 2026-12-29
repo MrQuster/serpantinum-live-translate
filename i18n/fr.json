@@ -79,5 +79,8 @@
   "again": "Retraduire",
   "delete": "Supprimer",
   "clear": "Effacer l’historique",
-  "confirm": "Tout supprimer, favoris compris ?"
+  "confirm": "Tout supprimer, favoris compris ?",
+  "historyDamaged": "Le fichier history.json est endommagé et illisible. Vous pouvez effacer l’historique pour recommencer.",
+  "expand": "Afficher le texte complet",
+  "collapse": "Réduire le texte"
 }

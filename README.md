@@ -33,6 +33,8 @@ Open **Translation history** from the menu or the clock button. Saving is **off 
 
 With saving enabled, completed translations from all entry points are stored as plain text in a private directory at `$XDG_DATA_HOME/serpantinum/plugin-data/mrquster.live-translate/private/history.json` (normally under `~/.local/share`). Screen phrases are separate entries. No drafts, screenshots, coordinates or incomplete jobs are stored in history. The file is local and unencrypted. Identical sources with the same requested pair keep their star and update the date and translation.
 
+If the file is damaged, saving pauses. You can back up the file, repair it and reload the plugin. To start over, choose **Clear history** and confirm. This erases the unreadable history, including favorites. For access errors, restore the file permissions or the plugin's Run commands permission and choose **Retry**.
+
 Retention defaults to 30 days, adjustable from 1 to 365. Expiry runs on load, when opening history, on changes and once a minute while active. The newest 300 entries are kept within a combined budget of one million UTF-16 units of source and result. These limits also apply to favorites. Turning off saving clears the file contents, including favorites, and stops new history writes. The original 32-result in-memory translation cache is independent of history.
 
 ### Editor and review OCR
@@ -126,7 +128,7 @@ Before each change, the helper saves a backup next to the resolved config file w
 
 ## Tests
 
-Run the Python tests with `python3 -B -m unittest discover -s tests`. The Qt Quick tests use Qt 6 and the Serpantinum SDK. Run them from the repository root with Qt 6’s `qmltestrunner` on your PATH.
+Run the Python tests with `python3 -B -m unittest discover -s tests`. File storage tests run with QuickShell in a temporary profile and are skipped if QuickShell is unavailable. The Qt Quick tests use Qt 6 and the Serpantinum SDK. Run them from the repository root with Qt 6’s `qmltestrunner` on your PATH.
 
 ```sh
 # Arch Linux may put Qt 5 tools first.

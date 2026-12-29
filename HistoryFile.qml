@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import "History.js" as History
 
 FileView {
     preload: false
@@ -7,20 +8,20 @@ FileView {
     blockWrites: true
     atomicWrites: true
     printErrors: false
+    property bool missing: false
     property bool failed: false
-    onLoadFailed: error => failed = error !== FileViewError.FileNotFound
+
+    onLoadFailed: error => {
+        missing = error === FileViewError.FileNotFound;
+        failed = !missing;
+    }
     onSaveFailed: failed = true
 
     function read(filename) {
         path = filename;
         const raw = text();
-        if (failed || !raw) return [];
-        try {
-            const rows = JSON.parse(raw);
-            if (Array.isArray(rows)) return rows;
-        } catch (_) {}
-        failed = true;
-        return [];
+        if (failed || missing) return [];
+        return History.parse(raw);
     }
 
     function write(rows) {

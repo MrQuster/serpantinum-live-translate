@@ -79,5 +79,8 @@
   "again": "Przetłumacz ponownie",
   "delete": "Usuń",
   "clear": "Wyczyść historię",
-  "confirm": "Usunąć wszystko wraz z ulubionymi?"
+  "confirm": "Usunąć wszystko wraz z ulubionymi?",
+  "historyDamaged": "Plik history.json jest uszkodzony i nie można go odczytać. Możesz wyczyścić historię i zacząć od nowa.",
+  "expand": "Pokaż cały tekst",
+  "collapse": "Zwiń tekst"
 }

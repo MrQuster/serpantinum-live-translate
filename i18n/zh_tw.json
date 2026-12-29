@@ -79,5 +79,8 @@
   "again": "重新翻譯",
   "delete": "刪除",
   "clear": "清除紀錄",
-  "confirm": "刪除所有紀錄及收藏？"
+  "confirm": "刪除所有紀錄及收藏？",
+  "historyDamaged": "history.json 檔案已損毀，無法讀取。可以清除紀錄以重新開始儲存翻譯。",
+  "expand": "顯示全文",
+  "collapse": "收合文字"
 }

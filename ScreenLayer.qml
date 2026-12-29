@@ -64,10 +64,8 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                color: Qt.alpha(canvasRoot.plugin.theme.base, canvasRoot.tint)
+                color: Qt.alpha(hover.hovered ? canvasRoot.plugin.theme.surface0 : canvasRoot.plugin.theme.base, canvasRoot.tint)
                 radius: Math.min(height / 4, canvasRoot.plugin.theme.borderRadius)
-                border.width: hover.hovered ? 1 : 0
-                border.color: canvasRoot.plugin.theme.blue
                 clip: true
                 PluginText {
                     anchors.fill: parent
@@ -113,7 +111,6 @@ Item {
         PluginCard {
             anchors.fill: parent
             color: canvasRoot.plugin.theme.base
-            border.color: canvasRoot.plugin.theme.surface1
             HoverHandler { onHoveredChanged: if (canvasRoot.m) canvasRoot.m.setHovered(hovered) }
             MouseArea { anchors.fill: parent }
             RowLayout {
@@ -165,7 +162,6 @@ Item {
         width: Math.min(canvasRoot.width - 28, canvasRoot.plugin.s(520))
         height: Math.min(canvasRoot.height - 28, detail.implicitHeight + 32)
         color: canvasRoot.plugin.theme.base
-        border.color: canvasRoot.plugin.theme.blue
         HoverHandler { onHoveredChanged: if (canvasRoot.m) canvasRoot.m.setHovered(hovered) }
         MouseArea { anchors.fill: parent; onClicked: canvasRoot.expanded = -1 }
         Flickable {

@@ -79,5 +79,8 @@
   "again": "다시 번역",
   "delete": "삭제",
   "clear": "기록 지우기",
-  "confirm": "즐겨찾기를 포함해 모두 삭제할까요?"
+  "confirm": "즐겨찾기를 포함해 모두 삭제할까요?",
+  "historyDamaged": "history.json 파일이 손상되어 읽을 수 없습니다. 기록을 지우면 다시 시작할 수 있습니다.",
+  "expand": "전체 텍스트 보기",
+  "collapse": "접기"
 }

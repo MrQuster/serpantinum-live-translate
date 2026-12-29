@@ -79,5 +79,8 @@
   "again": "Opnieuw vertalen",
   "delete": "Verwijderen",
   "clear": "Geschiedenis wissen",
-  "confirm": "Alles wissen, inclusief favorieten?"
+  "confirm": "Alles wissen, inclusief favorieten?",
+  "historyDamaged": "Het bestand history.json is beschadigd en kan niet worden gelezen. Wis de geschiedenis om opnieuw te beginnen.",
+  "expand": "Volledige tekst tonen",
+  "collapse": "Tekst inklappen"
 }

@@ -13,6 +13,12 @@
 - Local storage is off by default. Opt in from History or Settings. Choose 1–365 days. Turning it off clears the stored entries, including favorites.
 - Each successful screen translation records its phrases separately. A repeated translation of the same original and language pair refreshes the record and keeps its star.
 
+## Review fixes
+
+- Removed outlines from the screen toolbar, full-text card and hovered labels. Hover uses the theme’s `surface0` fill.
+- History actions show their hints in the page header using the current theme.
+- A damaged history file pauses writes until recovery. Clearing requires confirmation. Access errors still offer Retry. Added recovery and expand/collapse text in all 26 languages.
+
 ## Compatibility
 
 - Added all 26 Serpantinum interface languages and matching language options for translation and OCR. No new manifest permissions.

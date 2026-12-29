@@ -79,5 +79,8 @@
   "again": "Translate again",
   "delete": "Delete",
   "clear": "Clear history",
-  "confirm": "Delete everything, including favorites?"
+  "confirm": "Delete everything, including favorites?",
+  "historyDamaged": "The history.json file is damaged and can’t be read. You can clear the history to start again.",
+  "expand": "Show full text",
+  "collapse": "Collapse text"
 }

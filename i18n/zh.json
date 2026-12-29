@@ -79,5 +79,8 @@
   "again": "重新翻译",
   "delete": "删除",
   "clear": "清空历史",
-  "confirm": "删除所有记录及收藏？"
+  "confirm": "删除所有记录及收藏？",
+  "historyDamaged": "history.json 文件已损坏，无法读取。可以清空历史记录以重新开始保存翻译。",
+  "expand": "显示全文",
+  "collapse": "收起文本"
 }

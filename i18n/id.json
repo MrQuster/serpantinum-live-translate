@@ -79,5 +79,8 @@
   "again": "Terjemahkan lagi",
   "delete": "Hapus",
   "clear": "Bersihkan riwayat",
-  "confirm": "Hapus semua termasuk favorit?"
+  "confirm": "Hapus semua termasuk favorit?",
+  "historyDamaged": "Berkas history.json rusak dan tidak dapat dibaca. Anda dapat menghapus riwayat untuk memulai lagi.",
+  "expand": "Tampilkan teks lengkap",
+  "collapse": "Ciutkan teks"
 }

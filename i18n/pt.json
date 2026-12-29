@@ -79,5 +79,8 @@
   "again": "Traduzir novamente",
   "delete": "Excluir",
   "clear": "Limpar histórico",
-  "confirm": "Excluir tudo, incluindo favoritos?"
+  "confirm": "Excluir tudo, incluindo favoritos?",
+  "historyDamaged": "O arquivo history.json está danificado e não pode ser lido. Você pode limpar o histórico para recomeçar.",
+  "expand": "Mostrar texto completo",
+  "collapse": "Recolher texto"
 }

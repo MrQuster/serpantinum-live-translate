@@ -79,5 +79,8 @@
   "again": "Yeniden çevir",
   "delete": "Sil",
   "clear": "Geçmişi temizle",
-  "confirm": "Favoriler dahil hepsi silinsin mi?"
+  "confirm": "Favoriler dahil hepsi silinsin mi?",
+  "historyDamaged": "history.json dosyası bozuk olduğu için okunamıyor. Yeniden başlamak için geçmişi temizleyebilirsiniz.",
+  "expand": "Tam metni göster",
+  "collapse": "Metni daralt"
 }

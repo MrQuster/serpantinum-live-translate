@@ -79,5 +79,8 @@
   "again": "Volver a traducir",
   "delete": "Eliminar",
   "clear": "Borrar historial",
-  "confirm": "¿Eliminar todo, incluidos los favoritos?"
+  "confirm": "¿Eliminar todo, incluidos los favoritos?",
+  "historyDamaged": "No se puede leer el archivo history.json porque está dañado. Puedes borrar el historial para empezar de nuevo.",
+  "expand": "Mostrar texto completo",
+  "collapse": "Contraer texto"
 }

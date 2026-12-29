@@ -79,5 +79,8 @@
   "again": "Neu übersetzen",
   "delete": "Löschen",
   "clear": "Verlauf löschen",
-  "confirm": "Alles einschließlich Favoriten löschen?"
+  "confirm": "Alles einschließlich Favoriten löschen?",
+  "historyDamaged": "Die beschädigte Datei history.json lässt sich nicht lesen. Sie können den Verlauf löschen und neu beginnen.",
+  "expand": "Volltext anzeigen",
+  "collapse": "Einklappen"
 }
