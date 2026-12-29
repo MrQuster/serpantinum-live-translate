@@ -18,6 +18,9 @@
 - Removed outlines from the screen toolbar, full-text card and hovered labels. Hover uses the theme’s `surface0` fill.
 - History actions show their hints in the page header using the current theme.
 - A damaged history file pauses writes until recovery. Clearing requires confirmation. Access errors still offer Retry. Added recovery and expand/collapse text in all 26 languages.
+- Favorites use the theme’s blue accent. The active filter shows a contrasting star, and hotkey conflicts use red. Cards now follow the shell’s glass setting.
+- Switched hotkey capture to the native settings row and button. Kept conflict replacement, cancellation, removal and IPC copying.
+- Listed command dependencies in the manifest and refreshed the English preview with the screen translation and history buttons.
 
 ## Compatibility
 

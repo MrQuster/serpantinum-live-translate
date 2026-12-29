@@ -70,7 +70,8 @@ serpantinum plugin install MrQuster/serpantinum-live-translate@main
 
 - For either OCR mode install Python 3, slurp, grim, Tesseract and the language data you need. The compositor must support layer shell and region capture.
 - Install `wl-clipboard` (`wl-paste` / `wl-copy`) for automatic clipboard access and copy translations.
-- Setting or clearing a Hyprland hotkey from the plugin settings requires `python3` (standard library only).
+- Setting or clearing a Hyprland hotkey requires `python3` (standard library only). The optional `hyprctl` command reloads Hyprland after a change. If it is unavailable, the binding is still saved.
+- Local history uses `mkdir` to prepare the private folder after opt-in. Serpantinum lists command availability in the plugin details.
 
 ## Commands
 

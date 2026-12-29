@@ -110,7 +110,7 @@ Item {
         }
         PluginCard {
             anchors.fill: parent
-            color: canvasRoot.plugin.theme.base
+            baseColor: canvasRoot.plugin.theme.base
             HoverHandler { onHoveredChanged: if (canvasRoot.m) canvasRoot.m.setHovered(hovered) }
             MouseArea { anchors.fill: parent }
             RowLayout {
@@ -161,7 +161,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(canvasRoot.width - 28, canvasRoot.plugin.s(520))
         height: Math.min(canvasRoot.height - 28, detail.implicitHeight + 32)
-        color: canvasRoot.plugin.theme.base
+        baseColor: canvasRoot.plugin.theme.base
         HoverHandler { onHoveredChanged: if (canvasRoot.m) canvasRoot.m.setHovered(hovered) }
         MouseArea { anchors.fill: parent; onClicked: canvasRoot.expanded = -1 }
         Flickable {

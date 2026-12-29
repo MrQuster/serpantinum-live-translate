@@ -23,7 +23,7 @@ PluginCard {
     function s(n) { return Math.round(plugin.s(n)); }
     function t(key) { return plugin.t(key); }
 
-    color: plugin.theme.base
+    baseColor: plugin.theme.base
     LayoutMirroring.enabled: Shell.I18n.rtl
     LayoutMirroring.childrenInherit: true
     onRowsChanged: {
@@ -147,7 +147,8 @@ PluginCard {
             Action {
                 icon: page.starred ? "󰓎" : "󰓒"
                 label: page.t("favorites")
-                textColor: page.starred ? page.plugin.theme.yellow : page.plugin.theme.text
+                accentColor: page.starred ? page.plugin.theme.blue : page.plugin.theme.surface0
+                textColor: page.starred ? page.plugin.theme.crust : page.plugin.theme.text
                 Accessible.checkable: true
                 Accessible.checked: page.starred
                 onClicked: page.starred = !page.starred
@@ -239,7 +240,7 @@ PluginCard {
                         Action {
                             icon: row.modelData.star ? "󰓎" : "󰓒"
                             label: page.t("favorites")
-                            textColor: row.modelData.star ? page.plugin.theme.yellow : page.plugin.theme.text
+                            textColor: row.modelData.star ? page.plugin.theme.blue : page.plugin.theme.text
                             Accessible.checkable: true
                             Accessible.checked: row.modelData.star
                             onClicked: page.store.toggleStar(row.modelData)

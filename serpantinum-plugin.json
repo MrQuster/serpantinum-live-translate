@@ -13,6 +13,15 @@
   "icon": "󰗊",
   "i18n": "i18n",
   "permissions": ["network", "clipboard", "exec"],
+  "programs": [
+    "wl-paste",
+    "python3",
+    "mkdir",
+    { "name": "slurp", "optional": true },
+    { "name": "grim", "optional": true },
+    { "name": "tesseract", "optional": true },
+    { "name": "hyprctl", "optional": true }
+  ],
   "main": "Main.qml",
   "contributes": {
     "windows": [

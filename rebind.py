@@ -374,7 +374,11 @@ def write_atomic_with_backup(real_path, content):
 def reload_hyprland():
     if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return False
-    res = subprocess.run(["hyprctl", "reload"], capture_output=True, text=True, timeout=5)
+    try:
+        res = subprocess.run(["hyprctl", "reload"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        # The binding is already on disk even when the optional reload fails.
+        return False
     return res.returncode == 0
 
 

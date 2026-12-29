@@ -13,6 +13,12 @@ class RebindTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name, "keybinds.lua")
 
+    @patch.dict("os.environ", {"HYPRLAND_INSTANCE_SIGNATURE": "test"})
+    def test_optional_reload_failure(self):
+        for error in (FileNotFoundError(), rebind.subprocess.TimeoutExpired("hyprctl", 5)):
+            with self.subTest(error=error), patch("rebind.subprocess.run", side_effect=error):
+                self.assertFalse(rebind.reload_hyprland())
+
     def test_serpantinum_mod_conflict(self):
         for fallback, mod in [('"SUPER"', "SUPER"), ("'Control'", "CTRL")]:
             with self.subTest(fallback=fallback):

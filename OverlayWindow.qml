@@ -93,7 +93,6 @@ PluginWindow {
             width: root.cardWidth
             implicitHeight: layout.implicitHeight + Math.round(root.plugin ? root.plugin.s(24) : 24)
             baseColor: root.plugin.theme.base
-            color: baseColor
 
             HoverHandler {
                 onHoveredChanged: if (root.m) root.m.setHovered(hovered)

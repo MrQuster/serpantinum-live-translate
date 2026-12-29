@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.sdk
+import qs.reusables as Shell
 import "Languages.js" as Languages
 
 SettingsPage {
@@ -143,144 +144,106 @@ SettingsPage {
         statusText = plugin.t("cmd_copied", "IPC command copied");
     }
 
-    PluginCard {
-        Layout.fillWidth: true
-        implicitHeight: hotkeyCol.implicitHeight + Math.round(plugin ? plugin.s(24) : 24)
+    Shell.SettingsRow {
+        title: root.plugin ? root.plugin.t("set_hotkey", "Hotkey") : "Hotkey"
+        description: root.plugin ? root.plugin.t("set_hotkey_desc", "Click and press a key combination (Hyprland)") : ""
+        wrapText: true
 
-        ColumnLayout {
-            id: hotkeyCol
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-                margins: Math.round(plugin ? plugin.s(12) : 12)
+        PluginButton {
+            id: captureButton
+            enabled: !root.busy
+            Layout.minimumWidth: Math.round(root.plugin ? root.plugin.s(120) : 120)
+            text: {
+                if (!root.plugin) return "";
+                if (root.recording) return root.plugin.t("rebind_press", "Press keys…");
+                return root.currentHotkey || root.plugin.t("rebind_unset", "Not set");
             }
-            spacing: Math.round(plugin ? plugin.s(8) : 8)
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Math.round(plugin ? plugin.s(10) : 10)
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    PluginText {
-                        text: root.plugin ? root.plugin.t("set_hotkey", "Hotkey") : "Hotkey"
-                        font.weight: Font.Medium
-                    }
-                    PluginText {
-                        text: root.plugin ? root.plugin.t("set_hotkey_desc", "Click and press a key combination (Hyprland)") : ""
-                        font.pixelSize: Math.round(root.plugin ? root.plugin.s(11) : 11)
-                        color: root.plugin ? root.plugin.theme.subtext0 : "transparent"
-                    }
+            accentColor: !root.plugin ? "transparent" : root.recording ? root.plugin.theme.blue : root.plugin.theme.surface1
+            textColor: !root.plugin ? "transparent" : root.recording ? root.plugin.theme.crust : root.plugin.theme.text
+            onClicked: {
+                root.recording = !root.recording;
+                if (root.recording) {
+                    root.statusText = "";
+                    root.pendingCombo = "";
+                    keyReceiver.forceActiveFocus();
+                } else {
+                    captureButton.forceActiveFocus();
                 }
+            }
 
-                Rectangle {
-                    id: captureBox
-                    focus: root.recording
-                    implicitWidth: Math.max(Math.round(root.plugin ? root.plugin.s(150) : 150), captureLabel.implicitWidth + Math.round(root.plugin ? root.plugin.s(24) : 24))
-                    implicitHeight: Math.round(root.plugin ? root.plugin.s(34) : 34)
-                    radius: root.plugin ? root.plugin.theme.borderRadius : 8
-                    color: root.plugin ? (root.recording ? root.plugin.theme.blue : root.plugin.theme.surface1) : "transparent"
-
-                    PluginText {
-                        id: captureLabel
-                        anchors.centerIn: parent
-                        text: {
-                            if (!root.plugin) return "";
-                            if (root.recording) return root.plugin.t("rebind_press", "Press keys…");
-                            return root.currentHotkey !== "" ? root.currentHotkey : root.plugin.t("rebind_unset", "Not set");
-                        }
-                        font.pixelSize: Math.round(root.plugin ? root.plugin.s(12) : 12)
-                        font.bold: root.currentHotkey !== "" || root.recording
-                        color: root.plugin ? (root.recording ? root.plugin.theme.crust : root.plugin.theme.text) : "transparent"
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.recording = !root.recording;
-                            if (root.recording) {
-                                root.statusText = "";
-                                root.pendingCombo = "";
-                                captureBox.forceActiveFocus();
-                            }
-                        }
-                    }
-
-                    Keys.onPressed: event => {
-                        if (!root.recording) return;
-                        event.accepted = true;
-                        if (event.key === Qt.Key_Escape) {
-                            root.recording = false;
-                            return;
-                        }
-                        const key = root.keyNameFor(event);
-                        if (!key) return;
-                        const mods = [];
-                        const hasPrimaryMod = (event.modifiers & Qt.MetaModifier)
-                            || (event.modifiers & Qt.ControlModifier)
-                            || (event.modifiers & Qt.AltModifier);
-                        const isFKey = /^F([1-9]|1[0-2])$/.test(key);
-                        if (!isFKey && !hasPrimaryMod) {
-                            root.statusKind = "error";
-                            root.statusText = root.plugin ? root.plugin.t("rebind_need_mod", "Include SUPER, CTRL, or ALT (unless using an F key)") : "";
-                            return;
-                        }
-                        if (event.modifiers & Qt.MetaModifier) mods.push("SUPER");
-                        if (event.modifiers & Qt.ControlModifier) mods.push("CTRL");
-                        if (event.modifiers & Qt.AltModifier) mods.push("ALT");
-                        if (event.modifiers & Qt.ShiftModifier) mods.push("SHIFT");
-                        const combo = mods.concat([key]).join(" + ");
+            // Capture Space and Return before the native button can activate again.
+            Item {
+                id: keyReceiver
+                Keys.onShortcutOverride: event => event.accepted = root.recording
+                Keys.onPressed: event => {
+                    if (!root.recording) return;
+                    event.accepted = true;
+                    if (event.key === Qt.Key_Escape) {
                         root.recording = false;
-                        root.applyHotkey(combo, false);
+                        return;
                     }
-
-                    onActiveFocusChanged: {
-                        if (!activeFocus && root.recording) root.recording = false;
+                    const key = root.keyNameFor(event);
+                    if (!key) return;
+                    const mods = [];
+                    const hasPrimaryMod = (event.modifiers & Qt.MetaModifier)
+                        || (event.modifiers & Qt.ControlModifier)
+                        || (event.modifiers & Qt.AltModifier);
+                    const isFKey = /^F([1-9]|1[0-2])$/.test(key);
+                    if (!isFKey && !hasPrimaryMod) {
+                        root.statusKind = "error";
+                        root.statusText = root.plugin ? root.plugin.t("rebind_need_mod", "Include SUPER, CTRL, or ALT (unless using an F key)") : "";
+                        return;
                     }
+                    if (event.modifiers & Qt.MetaModifier) mods.push("SUPER");
+                    if (event.modifiers & Qt.ControlModifier) mods.push("CTRL");
+                    if (event.modifiers & Qt.AltModifier) mods.push("ALT");
+                    if (event.modifiers & Qt.ShiftModifier) mods.push("SHIFT");
+                    const combo = mods.concat([key]).join(" + ");
+                    root.recording = false;
+                    root.applyHotkey(combo, false);
                 }
 
-                PluginIconButton {
-                    visible: root.currentHotkey !== ""
-                    icon: "󰅖"
-                    onClicked: root.applyHotkey("", false)
-                }
-
-                PluginIconButton {
-                    visible: root.plugin !== null && root.plugin.permissions.has("clipboard")
-                    icon: "󰆏"
-                    onClicked: root.copyIpcCmd()
+                onActiveFocusChanged: {
+                    if (!activeFocus && root.recording) root.recording = false;
                 }
             }
+        }
 
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.statusText !== ""
-                spacing: Math.round(root.plugin ? root.plugin.s(8) : 8)
+        PluginIconButton {
+            visible: root.currentHotkey !== ""
+            icon: "󰅖"
+            onClicked: root.applyHotkey("", false)
+        }
 
-                PluginText {
-                    Layout.fillWidth: true
-                    text: root.statusText
-                    textFormat: Text.PlainText
-                    font.pixelSize: Math.round(root.plugin ? root.plugin.s(11) : 11)
-                    color: {
-                        if (!root.plugin) return "transparent";
-                        if (root.statusKind === "ok") return root.plugin.theme.green;
-                        if (root.statusKind === "conflict") return root.plugin.theme.yellow;
-                        return root.plugin.theme.red;
-                    }
-                    wrapMode: Text.Wrap
-                }
+        PluginIconButton {
+            visible: root.plugin !== null && root.plugin.permissions.has("clipboard")
+            icon: "󰆏"
+            onClicked: root.copyIpcCmd()
+        }
+    }
 
-                PluginButton {
-                    visible: root.statusKind === "conflict" && root.pendingCombo !== ""
-                    text: root.plugin ? root.plugin.t("rebind_replace", "Replace") : "Replace"
-                    onClicked: root.applyHotkey(root.pendingCombo, true)
-                }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: root.statusText !== ""
+        spacing: Math.round(root.plugin ? root.plugin.s(8) : 8)
+
+        PluginText {
+            Layout.fillWidth: true
+            text: root.statusText
+            textFormat: Text.PlainText
+            font.pixelSize: Math.round(root.plugin ? root.plugin.s(11) : 11)
+            color: {
+                if (!root.plugin) return "transparent";
+                if (root.statusKind === "ok") return root.plugin.theme.green;
+                return root.plugin.theme.red;
             }
+            wrapMode: Text.Wrap
+        }
+
+        PluginButton {
+            visible: root.statusKind === "conflict" && root.pendingCombo !== ""
+            text: root.plugin ? root.plugin.t("rebind_replace", "Replace") : "Replace"
+            onClicked: root.applyHotkey(root.pendingCombo, true)
         }
     }
 

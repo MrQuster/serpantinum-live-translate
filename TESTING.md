@@ -6,12 +6,30 @@ Tests used the working tree based on 1.2.1 (`892e9e9`). The [README](README.md#t
 
 | Check | Observed result |
 | --- | --- |
-| Python unittest | 18 passed, including five QuickShell storage tests, OCR, hotkeys, capture geometry and all 26 catalogues |
+| Python unittest | 19 passed, including five QuickShell storage tests, OCR, hotkeys, capture geometry and all 26 catalogues |
 | Qt Quick Test | 39 passed, including suite setup/teardown, 0 failed or skipped |
 | Qt 6 qmllint with the Serpantinum import path | No diagnostics |
 | git diff --check | Clean |
 
 The Qt tests cover provider size limits, paragraph boundaries, retries, stale replies, clipboard modes, inline IPC, screen cancellation and permissions, caching, history refresh, filtering, expiry and output boundaries. Provider failures are simulated.
+
+## Review regression checks after e6cdd06
+
+An isolated Serpantinum 2.8.3 host ran the plugin with temporary settings, history and Hyprland configs. The English preview is a capture of the editor at 160% output scale on a synthetic desktop.
+
+| Palette | Favorite on surface0 | Active filter | Conflict text on base |
+| --- | ---: | ---: | ---: |
+| Latte | 3.18 | 3.71 | 4.80 |
+| Mocha | 5.97 | 8.91 | 7.08 |
+| Matugen light | 5.53 | 6.11 | 6.46 |
+| Matugen dark | 9.66 | 10.91 | 11.35 |
+
+Ratios use relative luminance of the theme colors in the resting state. Pixel samples verified the rendered star, filter and warning against those colors. Matugen used the installed template with seed `#3c58a0`. The host also exercised the liquid glass setting. The test host lacks a shell backdrop for verifying the final refraction effect.
+
+- niri opened screen translation and history from the editor buttons. English OCR returned two phrases and their Russian translations. Tested the expanded card, review OCR, Escape cancellation, history search, copying, persistent favorites, the active filter and opt-out. Translating after opt-out left the empty file unchanged.
+- The native hotkey control rejected an unmodified letter, accepted Ctrl+Space, Ctrl+Return, F7 and Ctrl+Shift+U, and supported Escape, replacing a Ctrl+K conflict, copying the command and clearing the binding.
+- In nested Hyprland, recording F8 changed a symlinked Lua config. Hyprland registered the binding, and F8 opened and closed the editor. Clearing removed the binding and F8 stopped opening the editor. A selection across 1× and 2× outputs returned four correctly positioned phrases.
+- SDK discovery recognized three required and four optional commands. With only the required dependencies available, discovery marked only the four optional commands missing.
 
 ## Review regression checks after ff93519
 
